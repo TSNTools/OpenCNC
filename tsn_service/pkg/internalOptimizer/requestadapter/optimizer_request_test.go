@@ -398,7 +398,7 @@ func TestB6ReconfigurationDecisions(t *testing.T) {
 }
 
 // This will verify the adapter's zero-value conversion. It will not prove that the optimizer prevents changes when the fields are omitted. That still requires a receiving-side check.
-func TestB4ZeroChangeLimitsOmitted(t *testing.T) {
+func TestB4ZeroChangeLimitsPreserved(t *testing.T) {
 	task := &optimizationcontract.OptimizationTask{
 		TaskId:       "b4-zero-limits",
 		ChangePolicy: &optimizationcontract.ChangePolicy{},
@@ -415,8 +415,14 @@ func TestB4ZeroChangeLimitsOmitted(t *testing.T) {
 		"maxChangedStreams",
 		"maxConfigurationChanges",
 	} {
-		if _, exists := policy[field]; exists {
-			t.Fatalf("%s should be omitted when zero", field)
+		value, exists := policy[field]
+
+		if !exists {
+			t.Fatalf("%s must be present", field)
+		}
+
+		if value != uint32(0) {
+			t.Fatalf("%s must be zero, got %v", field, value)
 		}
 	}
 }

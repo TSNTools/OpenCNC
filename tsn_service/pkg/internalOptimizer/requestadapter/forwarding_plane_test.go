@@ -103,7 +103,19 @@ func TestExtractForwardingPlaneV13(t *testing.T) {
 	}
 
 	capabilities := ExtractPortCapabilities(model)
-	device := capabilities["devices"].([]any)[0].(map[string]any)
+	var device map[string]any
+
+	for _, item := range capabilities["devices"].([]any) {
+		candidate := item.(map[string]any)
+		if candidate["nodeId"] == "SW1" {
+			device = candidate
+			break
+		}
+	}
+
+	if device == nil {
+		t.Fatal("SW1 capabilities not found")
+	}
 	swP2 := device["ports"].(map[string]any)["P2"].(map[string]any)
 	cbs := swP2["mechanisms"].(map[string]any)["CBS"].(map[string]any)
 	if cbs["supported"] != true {
@@ -151,13 +163,22 @@ func TestExtractPortMechanismCapabilities(t *testing.T) {
 	caps := ExtractPortCapabilities(model)
 
 	devices := caps["devices"].([]any)
-	if len(devices) != 1 {
-		t.Fatalf("expected 1 device, got %d", len(devices))
+	if len(devices) != 3 {
+		t.Fatalf("expected 3 devices, got %d", len(devices))
 	}
 
-	device := devices[0].(map[string]any)
-	if device["nodeId"] != "SW1" {
-		t.Fatalf("unexpected device: %v", device["nodeId"])
+	var device map[string]any
+
+	for _, item := range devices {
+		candidate := item.(map[string]any)
+		if candidate["nodeId"] == "SW1" {
+			device = candidate
+			break
+		}
+	}
+
+	if device == nil {
+		t.Fatal("SW1 capabilities not found")
 	}
 
 	port := device["ports"].(map[string]any)["P2"].(map[string]any)

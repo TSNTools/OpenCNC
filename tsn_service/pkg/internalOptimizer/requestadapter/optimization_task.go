@@ -126,13 +126,10 @@ func ExtractOptimizationTask(
 			"preserveExistingStreams": policy.GetPreserveExistingStreams(),
 		}
 
-		// Preserve current behavior: zero limits are omitted.
-		if n := policy.GetMaxChangedStreams(); n > 0 {
-			mapped["maxChangedStreams"] = n
-		}
-		if n := policy.GetMaxConfigurationChanges(); n > 0 {
-			mapped["maxConfigurationChanges"] = n
-		}
+		// Hamza, 10 November 2026:
+		// Zero means no changes are permitted.
+		mapped["maxChangedStreams"] = policy.GetMaxChangedStreams()
+		mapped["maxConfigurationChanges"] = policy.GetMaxConfigurationChanges()
 
 		result["changePolicy"] = mapped
 	}
