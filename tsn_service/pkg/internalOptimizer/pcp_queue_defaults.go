@@ -13,7 +13,7 @@ import (
 // withDefaultPCPQueueMappings supplies a request-only default where the
 // ForwardingPlaneModel has no PCP-to-queue mapping for a configured port.
 //
-// TEMPORARY CBS PILOT — Hamza, 15 November 2026: The PCP-to-queue mapping
+// TEMPORARY CNC POLICY — Hamza, 15 November 2026: The PCP-to-queue mapping
 // may be configured in the FPM or optimized. Until an authoritative mapping
 // is available, check the FPM first; if missing, use OpenCNC's default.
 // Here we use the existing eight-priority (8P0D) identity table ONLY for
