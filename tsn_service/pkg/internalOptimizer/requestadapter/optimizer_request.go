@@ -67,7 +67,7 @@ func BuildOptimizerRequest(
 	}
 
 	if options.CNCQueuePriorityOrder {
-		if err := ApplyCNCQueuePriorities(forwarding, model); err != nil {
+		if err := applyDefaultQueuePriorities(forwarding, model); err != nil {
 			return nil, fmt.Errorf("CNC queue priority input: %w", err)
 		}
 	}

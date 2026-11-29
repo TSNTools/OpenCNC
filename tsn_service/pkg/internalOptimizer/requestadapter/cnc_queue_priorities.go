@@ -8,7 +8,7 @@ import (
 
 // populates queuePriorityTable in request JSON v1.4 for configured eight-queue ports.
 // independently of the requested optimization mechanism.
-func ApplyCNCQueuePriorities(
+func applyDefaultQueuePriorities(
 	forwarding map[string]any,
 	model *forwardingplane.ForwardingPlaneModel,
 ) error {
