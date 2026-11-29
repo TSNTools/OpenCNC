@@ -11,6 +11,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Retrieves stream PCP information.
+
 // Finds the corresponding stream using its stream ID.
 // Reads the PCP from the UNI VLAN tag.
 // Adds it to a copy of the FPM used for the optimizer request.
