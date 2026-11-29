@@ -8,7 +8,6 @@ import (
 	forwarding_plane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	optimizer "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 	"fmt"
-	"os"
 )
 
 // temporary for tests passing
@@ -45,29 +44,6 @@ func buildOaaSRequestWithDeviceModels(
 	requestFPM, err = withDefaultPCPQueueMappings(requestFPM)
 	if err != nil {
 		return nil, fmt.Errorf("PCP-to-queue fallback: %w", err)
-	}
-
-	// B10 - Running CNC = integration testing only.
-	// Explicitly allow routing optimization for test streams.
-	if os.Getenv("OAAS_B10_OPTIMIZE_ROUTING") == "true" {
-		options.Streams = make(map[string]requestadapter.StreamOptions)
-
-		for _, stream := range requestFPM.GetStreams() {
-			if stream == nil || stream.GetDefinition() == nil ||
-				stream.GetDefinition().GetStreamId() == nil {
-				return nil, fmt.Errorf("B10: stream definition or ID missing")
-			}
-
-			id := stream.GetDefinition().GetStreamId()
-			key := requestadapter.StreamKey(
-				id.GetMacAddress(),
-				id.GetUniqueId(),
-			)
-
-			options.Streams[key] = requestadapter.StreamOptions{
-				Routing: "optimize",
-			}
-		}
 	}
 
 	if err := setAddStreamChanges(task, requestFPM, &options); err != nil {

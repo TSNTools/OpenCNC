@@ -31,7 +31,6 @@ const successfulNoChangeCBSResponse = `{
 func originalRequestAndSnapshotForResponseTest(t *testing.T) ([]byte, *forwardingplane.ForwardingPlaneModel) {
 	t.Helper()
 	t.Setenv("OAAS_MECHANISM", "CBS")
-	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "")
 
 	fixtureBytes, err := os.ReadFile("testdata/realistic_cnc_request.json")
 	if err != nil {

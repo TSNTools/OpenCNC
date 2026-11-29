@@ -113,7 +113,6 @@ func TestLiveManagerCBSInitialConfigurationCycle(t *testing.T) {
 	}
 
 	t.Setenv("OAAS_MECHANISM", "CBS")
-	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false") // CBS requires fixed routes.
 
 	jobsURL := os.Getenv("OAAS_MANAGER_JOBS_URL")
 	if jobsURL == "" {
@@ -405,7 +404,6 @@ func runLiveManagerCBSFullWorkflow(t *testing.T, realEtcd bool) {
 	}
 	t.Setenv("OAAS_MANAGER_JOBS_URL", jobsURL)
 	t.Setenv("OAAS_MECHANISM", "CBS")
-	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false")
 
 	// Use the same checked-in CNC fixture as the existing live request test.
 	// This helper adapts the fixture's older StreamRank representation.
@@ -587,7 +585,6 @@ func TestLiveManagerTASFullWorkflowReturnsUpdatedFPM(t *testing.T) {
 	_, original := originalRequestAndSnapshotForResponseTest(t)
 
 	t.Setenv("OAAS_MECHANISM", "TAS")
-	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false")
 	t.Setenv("OAAS_MANAGER_JOBS_URL",
 		"http://127.0.0.1:8000/api/v1/jobs")
 

@@ -18,7 +18,6 @@ import (
 // the original CNC forwarding-plane model remains untouched.
 func TestPCPQueueDefaultReachesV14Request(t *testing.T) {
 	t.Setenv("OAAS_MECHANISM", "CBS")
-	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false")
 
 	data, err := os.ReadFile("testdata/realistic_cnc_request.json")
 	if err != nil {

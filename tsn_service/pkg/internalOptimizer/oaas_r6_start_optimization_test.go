@@ -40,7 +40,6 @@ func TestR6StartOptimizationRealEtcd(t *testing.T) {
 
 	t.Setenv("OAAS_FULL_FLOW", "true")
 	t.Setenv("OAAS_MECHANISM", "CBS")
-	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false") // Valid R6 fixture has fixed paths.
 	t.Setenv("OBS_ENABLED", "true")
 	t.Setenv("OBS_KAFKA_ENABLED", "false")
 	t.Setenv("OBS_CMD_MIRROR", "true")

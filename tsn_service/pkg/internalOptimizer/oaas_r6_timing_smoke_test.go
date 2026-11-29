@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"OpenCNC/common/observability"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -27,7 +28,6 @@ func TestLiveManagerCBSTimingMetrics(t *testing.T) {
 		t.Setenv("OAAS_MANAGER_JOBS_URL", "http://127.0.0.1:8000/api/v1/jobs")
 	}
 	t.Setenv("OAAS_MECHANISM", "CBS")
-	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false")
 
 	task := integrationFixtureTask(t)
 	_, original := originalRequestAndSnapshotForResponseTest(t)
