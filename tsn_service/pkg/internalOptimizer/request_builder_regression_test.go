@@ -251,7 +251,6 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 
 	t.Run("GenericTASRequest", func(t *testing.T) {
 		t.Setenv("OAAS_MECHANISM", "TAS")
-		t.Setenv("OAAS_CBS_MAX_BE_FRAME_SIZE_BYTES", "")
 		t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false")
 
 		for _, intent := range []optimizer.Intent{

@@ -246,7 +246,6 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
 
 	t.Setenv("OAAS_MECHANISM", "TAS")
 	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false")
-	t.Setenv("OAAS_CBS_MAX_BE_FRAME_SIZE_BYTES", "")
 
 	// Declare TAS support for the synthetic test topology.
 	for _, node := range original.GetTopology().GetNodes() {

@@ -588,7 +588,6 @@ func TestLiveManagerTASFullWorkflowReturnsUpdatedFPM(t *testing.T) {
 
 	t.Setenv("OAAS_MECHANISM", "TAS")
 	t.Setenv("OAAS_B10_OPTIMIZE_ROUTING", "false")
-	t.Setenv("OAAS_CBS_MAX_BE_FRAME_SIZE_BYTES", "")
 	t.Setenv("OAAS_MANAGER_JOBS_URL",
 		"http://127.0.0.1:8000/api/v1/jobs")
 
