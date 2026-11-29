@@ -23,7 +23,7 @@ import (
 // The source FPM and its snapshot remain unchanged.
 
 // Important limitation: The current helper only fills mappings for ports that already have a port-configuration entry. It does not create missing port-configuration entries.
-func withDefaultPCPQueueMappings(
+func fillMissingPCPToQueueMappings(
 	original *forwardingplane.ForwardingPlaneModel,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
 	if original == nil {

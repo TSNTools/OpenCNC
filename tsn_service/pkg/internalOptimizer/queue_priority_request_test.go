@@ -26,7 +26,7 @@ func TestRequestQueuePrioritiesAndBaseline(t *testing.T) {
 
 	before := proto.Clone(original)
 
-	requestCopy, err := withDefaultPCPQueueMappings(original)
+	requestCopy, err := fillMissingPCPToQueueMappings(original)
 	if err != nil {
 		t.Fatal(err)
 	}

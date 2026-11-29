@@ -6,9 +6,8 @@ import (
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 )
 
-// This experimental CNC policy applies to eight-queue ports,
+// populates queuePriorityTable in request JSON v1.4 for configured eight-queue ports.
 // independently of the requested optimization mechanism.
-// It does not establish actual hardware scheduling behavior.
 func ApplyCNCQueuePriorities(
 	forwarding map[string]any,
 	model *forwardingplane.ForwardingPlaneModel,

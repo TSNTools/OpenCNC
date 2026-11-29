@@ -39,7 +39,7 @@ func TestDefaultPCPQueueMappingIsRequestOnly(t *testing.T) {
 	original := defaultPCPTestFPM()
 	before := proto.Clone(original)
 
-	got, err := withDefaultPCPQueueMappings(original)
+	got, err := fillMissingPCPToQueueMappings(original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestDefaultPCPPreservesExplicitMapping(t *testing.T) {
 		Priority: 7, EgressQueueId: 0,
 	}}}
 
-	got, err := withDefaultPCPQueueMappings(original)
+	got, err := fillMissingPCPToQueueMappings(original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestDefaultPCPDoesNotOverrideExplicitDisable(t *testing.T) {
 	port := original.Configuration.NodeConfigs[0].PortConfigs[0]
 	port.PcpMappingEnabled = proto.Bool(false)
 
-	got, err := withDefaultPCPQueueMappings(original)
+	got, err := fillMissingPCPToQueueMappings(original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestDefaultPCPSkipsAbsentTopologyOrConfiguration(t *testing.T) {
 		{Topology: &topology.Topology{}},
 		{Configuration: &topology_config.TopologyConfig{}},
 	} {
-		got, err := withDefaultPCPQueueMappings(fpm)
+		got, err := fillMissingPCPToQueueMappings(fpm)
 		if err != nil || got != fpm {
 			t.Fatalf("missing inputs must be left unchanged, got %v", err)
 		}

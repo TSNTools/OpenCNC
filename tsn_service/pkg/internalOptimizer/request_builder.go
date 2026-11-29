@@ -41,7 +41,7 @@ func buildOaaSRequestWithDeviceModels(
 
 	options.CNCQueuePriorityOrder = true
 
-	requestFPM, err = withDefaultPCPQueueMappings(requestFPM)
+	requestFPM, err = fillMissingPCPToQueueMappings(requestFPM)
 	if err != nil {
 		return nil, fmt.Errorf("PCP-to-queue fallback: %w", err)
 	}

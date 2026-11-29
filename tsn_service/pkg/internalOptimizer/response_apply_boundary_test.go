@@ -60,7 +60,7 @@ func boundaryRequestAndOriginal(t *testing.T) ([]byte, *forwardingplane.Forwardi
 	}
 	firstID := original.GetStreams()[0].GetDefinition().GetStreamId()
 	key := requestadapter.StreamKey(firstID.GetMacAddress(), firstID.GetUniqueId())
-	requestFPM, err := withDefaultPCPQueueMappings(original)
+	requestFPM, err := fillMissingPCPToQueueMappings(original)
 	if err != nil {
 		t.Fatal(err)
 	}

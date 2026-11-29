@@ -40,7 +40,7 @@ func baselinePCPRequestForTest(
 ) []byte {
 	t.Helper()
 
-	requestCopy, err := withDefaultPCPQueueMappings(original)
+	requestCopy, err := fillMissingPCPToQueueMappings(original)
 	if err != nil {
 		t.Fatal(err)
 	}

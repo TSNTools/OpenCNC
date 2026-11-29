@@ -109,7 +109,7 @@ func contractBaselineForJob(
 
 		// Reconstruct the expected request-only configuration.
 		if field == "configuration" {
-			expectedFPM, err := withDefaultPCPQueueMappings(original)
+			expectedFPM, err := fillMissingPCPToQueueMappings(original)
 			if err != nil {
 				return nil, fmt.Errorf(
 					"reconstruct expected PCP mappings: %w", err,
