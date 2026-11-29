@@ -38,7 +38,7 @@ func TestRequestQueuePrioritiesAndBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := requestadapter.applyDefaultQueuePriorities(
+	if err := requestadapter.ApplyDefaultQueuePriorities(
 		plane, requestCopy,
 	); err != nil {
 		t.Fatal(err)

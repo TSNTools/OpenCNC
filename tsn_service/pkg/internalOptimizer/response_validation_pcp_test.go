@@ -51,7 +51,7 @@ func baselinePCPRequestForTest(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := requestadapter.applyDefaultQueuePriorities(
+	if err := requestadapter.ApplyDefaultQueuePriorities(
 		plane, requestCopy,
 	); err != nil {
 		t.Fatal(err)

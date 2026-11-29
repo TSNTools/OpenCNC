@@ -126,7 +126,7 @@ func contractBaselineForJob(
 				)
 			}
 
-			if err := requestadapter.applyDefaultQueuePriorities(
+			if err := requestadapter.ApplyDefaultQueuePriorities(
 				expectedPlane, expectedFPM,
 			); err != nil {
 				return nil, fmt.Errorf(
