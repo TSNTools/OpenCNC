@@ -49,10 +49,11 @@ func (u *uploadWrapper) UnmarshalJSON(data []byte) error {
 }
 
 type uploadModel struct {
-	Name      string       `json:"model-name"`
-	Vendor    string       `json:"vendor"`
-	Version   string       `json:"version"`
-	YangFiles []uploadYang `json:"yang-files"`
+	Name        string            `json:"model-name"`
+	Vendor      string            `json:"vendor"`
+	Version     string            `json:"version"`
+	YangFiles   []uploadYang      `json:"yang-files"`
+	Limitations []json.RawMessage `json:"limitations"` // GUI currently ignored hardware limitations when importing DeviceModels.
 }
 
 type uploadYang struct {
@@ -735,6 +736,22 @@ func (b *Backend) UploadModel(_ context.Context, query string) (domain.Operation
 			})
 		}
 
+		// For now, we read and store device limitations here so they are available for OaaS testing.
+		// TODO: Hamza agreed to keep this temporary fix on our branch until a proper
+		// solution is implemented in OpenCNC.
+		for _, raw := range modelInput.Limitations {
+			limit := &devicemodelregistry.DeviceLimitation{}
+
+			if err := protojson.Unmarshal(raw, limit); err != nil {
+				return domain.OperationResult{
+					Success: false,
+					Name:    "uploadModel",
+					Message: fmt.Sprintf("Invalid limitation: %v", err),
+				}, nil
+			}
+
+			model.Limitations = append(model.Limitations, limit)
+		}
 		if err := storewrapper.StoreDeviceModel(model); err != nil {
 			log.Printf("[GUI] failed storing model %s: %v", modelInput.Name, err)
 			skipped = append(skipped, modelInput.Name)
