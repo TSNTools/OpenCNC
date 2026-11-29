@@ -77,12 +77,12 @@ func buildOaaSRequestWithDeviceModels(
 	}
 
 	if len(deviceModels) > 0 {
-		limitsByNode, err := collectTASGCLLimitsByNode(deviceModels)
+		limitsByNode, err := collectHardwareLimitsByNode(deviceModels, hardwareLimitRules)
 		if err != nil {
 			return nil, fmt.Errorf("device limitation extraction: %w", err)
 		}
 
-		additional, err := mapTASGCLLimitsToPorts(requestFPM, limitsByNode)
+		additional, err := mapHardwareLimitsToPorts(requestFPM, limitsByNode, hardwareLimitRules)
 		if err != nil {
 			return nil, fmt.Errorf("device limitation port mapping: %w", err)
 		}

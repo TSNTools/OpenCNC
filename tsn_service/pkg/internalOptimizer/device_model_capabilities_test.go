@@ -22,7 +22,7 @@ func TestExtractTASGCLLimits(t *testing.T) {
 		},
 	}
 
-	got, err := extractTASGCLLimits(model)
+	got, err := extractHardwareLimits(model, hardwareLimitRules)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -31,8 +31,8 @@ func TestExtractTASGCLLimits(t *testing.T) {
 		t.Fatalf("expected 1 GCL limit, got %d", len(got))
 	}
 
-	if got[0].MaxEntries != 512 {
-		t.Fatalf("expected maxGclEntries=512, got %d", got[0].MaxEntries)
+	if got[0].Value != 512 {
+		t.Fatalf("expected maxGclEntries=512, got %v", got[0].Value)
 	}
 }
 
@@ -69,7 +69,7 @@ func TestExtractTASGCLLimitsValidation(t *testing.T) {
 				},
 			}
 
-			got, err := extractTASGCLLimits(model)
+			got, err := extractHardwareLimits(model, hardwareLimitRules)
 
 			if (err != nil) != tc.wantError {
 				t.Fatalf("unexpected error: %v", err)
@@ -104,7 +104,7 @@ func TestCollectTASGCLLimitsByNode(t *testing.T) {
 		},
 	}
 
-	got, err := collectTASGCLLimitsByNode(models)
+	got, err := collectHardwareLimitsByNode(models, hardwareLimitRules)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestCollectTASGCLLimitsByNode(t *testing.T) {
 		t.Fatalf("expected one limitation for SW1")
 	}
 
-	if got["SW1"][0].MaxEntries != 512 {
+	if got["SW1"][0].Value != 512 {
 		t.Fatalf("expected SW1 maxGclEntries=512")
 	}
 

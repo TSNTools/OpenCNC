@@ -99,7 +99,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("Contract v1.4 JSON unexpectedly changed")
 	}
-	t.Run("B1GCLCapabilities", func(t *testing.T) {
+	t.Run("B1TASCapabilities", func(t *testing.T) {
 		// Synthetic limitation; this is not a measured hardware value.
 		testFPM := proto.Clone(&fpm).(*forwardingplane.ForwardingPlaneModel)
 		var nodeID, portID string
@@ -128,7 +128,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 			t.Fatal(err)
 		}
 		mapped, err := buildOaaSRequestWithDeviceModels(&task, testFPM,
-			map[string]*devicemodelregistry.DeviceModel{nodeID: b1SyntheticGCLModel(64)})
+			map[string]*devicemodelregistry.DeviceModel{nodeID: b1SyntheticTASModel(64, 80, 700, 1_000_000_000)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,6 +152,9 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 				tas := rawPort.(map[string]any)["mechanisms"].(map[string]any)["TAS"].(map[string]any)
 				if tas["supported"] == true {
 					tas["maxGclEntries"] = float64(64)
+					tas["gateTimeGranularityNs"] = float64(8)
+					tas["minGateOpenTimeNs"] = float64(700)
+					tas["maxCycleTimeNs"] = float64(1_000_000_000)
 					if id == portID {
 						found = true
 					}

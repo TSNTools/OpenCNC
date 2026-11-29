@@ -2,21 +2,15 @@ package internalOptimizer
 
 import (
 	"fmt"
+	"math"
 
 	forwarding_plane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 )
 
-// Unprefixed bridge-port path derived from the scheduling YANG modules.
-// The registered DeviceModel XPath convention still needs confirmation.
-const bridgeAdminGCLPath = "/interfaces/interface/bridge-port/gate-parameter-table/admin-control-list/gate-control-entry"
-
-// mapTASGCLLimitsToPorts prepares additional request capabilities without
-// changing the FPM or inventing capability flags. This first mapping covers
-// ordinary bridges with a common device-model limit and TAS-capable ports.
-func mapTASGCLLimitsToPorts(
-	fpm *forwarding_plane.ForwardingPlaneModel,
-	limitsByNode map[string][]tasGCLLimit,
-) (map[string]any, error) {
+// Map recognized numeric hardware limitations to eligible ordinary bridge
+// ports. The rule catalog determines the output mechanism and field; the FPM
+// determines actual support. No flags, limits or FPM state are fabricated.
+func mapHardwareLimitsToPorts(fpm *forwarding_plane.ForwardingPlaneModel, limitsByNode map[string][]hardwareLimit, rules []hardwareLimitRule) (map[string]any, error) {
 	if fpm == nil || fpm.GetTopology() == nil {
 		return nil, fmt.Errorf("forwarding-plane topology is missing")
 	}
@@ -35,38 +29,62 @@ func mapTASGCLLimitsToPorts(
 		if len(limits) == 0 || node.GetType().String() != "BRIDGE" {
 			continue
 		}
-		var maxEntries uint32
+		values := make(map[string]map[string]any)
 		for _, limit := range limits {
-			// Do not guess the meaning of a different or port-specific XPath.
-			if limit.TargetPath != bridgeAdminGCLPath {
-				return nil, fmt.Errorf("node %q: unconfirmed GCL limitation path %q", nodeID, limit.TargetPath)
+			var matched *hardwareLimitRule
+			for i := range rules {
+				rule := &rules[i]
+				if rule.mechanism == limit.Mechanism && rule.field == limit.Field && rule.path == limit.TargetPath {
+					matched = rule
+					break
+				}
 			}
-			if limit.MaxEntries == 0 {
-				return nil, fmt.Errorf("node %q: invalid zero GCL limit", nodeID)
+			if matched == nil || math.IsNaN(limit.Value) || math.IsInf(limit.Value, 0) || limit.Value < matched.minValue || limit.Value > matched.maxRaw || (matched.integral && math.Trunc(limit.Value) != limit.Value) {
+				return nil, fmt.Errorf("node %q: invalid or unconfirmed %s.%s limitation path/value", nodeID, limit.Mechanism, limit.Field)
 			}
-			if maxEntries != 0 && maxEntries != limit.MaxEntries {
-				return nil, fmt.Errorf("node %q: conflicting GCL limitations", nodeID)
+			if values[limit.Mechanism] == nil {
+				values[limit.Mechanism] = make(map[string]any)
 			}
-			maxEntries = limit.MaxEntries
+			fields := values[limit.Mechanism]
+			if previous, exists := fields[limit.Field]; exists && previous != limit.Value {
+				return nil, fmt.Errorf("node %q: conflicting %s.%s limitations", nodeID, limit.Mechanism, limit.Field)
+			}
+			fields[limit.Field] = limit.Value
 		}
 		ports := make(map[string]any)
 		for _, port := range node.GetPorts() {
-			if port == nil || !port.GetCapabilities().GetSupportsTas() {
+			if port == nil || port.GetCapabilities() == nil {
 				continue
 			}
-			// A distinct port-level DeviceModel requires a separately verified mapping.
+			caps := port.GetCapabilities()
+			// Only this boundary knows the OpenCNC mechanism-specific flags.
+			supported := map[string]bool{"TAS": caps.GetSupportsTas(), "CBS": caps.GetSupportsCbs(), "FRER": caps.GetSupportsFrer()}
+			mechanisms := make(map[string]any)
+			for mechanism, fields := range values {
+				supports, known := supported[mechanism]
+				if !known {
+					return nil, fmt.Errorf("node %q: no port support mapping for mechanism %q", nodeID, mechanism)
+				}
+				if !supports {
+					continue
+				}
+				copied := make(map[string]any, len(fields))
+				for field, value := range fields {
+					copied[field] = value
+				}
+				mechanisms[mechanism] = copied
+			}
+			if len(mechanisms) == 0 {
+				continue
+			}
 			if model := port.GetDeviceModel(); model != "" && model != node.GetDeviceInfo().GetDeviceModel() {
 				return nil, fmt.Errorf("node %q port %q: separate port DeviceModel is not supported by this mapping", nodeID, port.GetId())
 			}
 			id := port.GetId()
 			if _, exists := ports[id]; id == "" || exists {
-				return nil, fmt.Errorf("node %q: missing or duplicate TAS port ID %q", nodeID, id)
+				return nil, fmt.Errorf("node %q: missing or duplicate eligible port ID %q", nodeID, id)
 			}
-			ports[id] = map[string]any{
-				"mechanisms": map[string]any{
-					"TAS": map[string]any{"maxGclEntries": maxEntries},
-				},
-			}
+			ports[id] = map[string]any{"mechanisms": mechanisms}
 		}
 		if len(ports) > 0 {
 			devices = append(devices, map[string]any{"nodeId": nodeID, "ports": ports})
@@ -74,7 +92,7 @@ func mapTASGCLLimitsToPorts(
 	}
 	for nodeID := range limitsByNode {
 		if !seen[nodeID] {
-			return nil, fmt.Errorf("GCL limitations reference unknown node %q", nodeID)
+			return nil, fmt.Errorf("hardware limitations reference unknown node %q", nodeID)
 		}
 	}
 	return map[string]any{"devices": devices}, nil
