@@ -85,14 +85,27 @@ func TestBuildOptimizerRequestV13(t *testing.T) {
 
 func TestBuildRequestRejectsMissingMechanisms(t *testing.T) {
 	model := parseForwardingPlane(t, testForwardingPlane)
-	_, err := BuildOptimizerRequest(&optimizationcontract.OptimizationTask{
-		TaskId: "task-1", Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
-	}, model, loadV13Schema(t), RequestOptions{})
+
+	_, err := BuildOptimizerRequest(
+		&optimizationcontract.OptimizationTask{
+			TaskId: "task-1",
+			Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
+		},
+		model,
+		loadV13Schema(t),
+		RequestOptions{
+			Streams: map[string]StreamOptions{
+				StreamKey("02:00:00:00:00:01", 1): {
+					Routing: "optimize",
+				},
+			},
+		},
+	)
+
 	if err == nil || !strings.Contains(err.Error(), "mechanism") {
 		t.Fatalf("expected missing mechanism error, got %v", err)
 	}
 }
-
 func TestBuildRequestRequiresChangePolicy(t *testing.T) {
 	model := parseForwardingPlane(t, testForwardingPlane)
 	_, err := BuildOptimizerRequest(&optimizationcontract.OptimizationTask{
@@ -107,16 +120,28 @@ func TestBuildRequestRequiresChangePolicy(t *testing.T) {
 
 func TestBuildRequestRequiresFRERPolicy(t *testing.T) {
 	model := parseForwardingPlane(t, testForwardingPlane)
-	_, err := BuildOptimizerRequest(&optimizationcontract.OptimizationTask{
-		TaskId: "task-3", Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
-	}, model, loadV13Schema(t), RequestOptions{
-		Mechanisms: []MechanismSelection{{Name: "FRER"}},
-	})
+
+	_, err := BuildOptimizerRequest(
+		&optimizationcontract.OptimizationTask{
+			TaskId: "task-3",
+			Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
+		},
+		model,
+		loadV13Schema(t),
+		RequestOptions{
+			Mechanisms: []MechanismSelection{{Name: "FRER"}},
+			Streams: map[string]StreamOptions{
+				StreamKey("02:00:00:00:00:01", 1): {
+					Routing: "optimize",
+				},
+			},
+		},
+	)
+
 	if err == nil || !strings.Contains(err.Error(), "reliability") {
 		t.Fatalf("expected missing reliability error, got %v", err)
 	}
 }
-
 func TestBuildRequestRejectsUnknownStreamOption(t *testing.T) {
 	model := parseForwardingPlane(t, testForwardingPlane)
 	_, err := BuildOptimizerRequest(&optimizationcontract.OptimizationTask{

@@ -48,17 +48,6 @@ func BuildOptimizerRequest(
 		return nil, errors.New("reconfiguration requires changePolicy")
 	}
 
-	mechanisms, hasFRER, err := validateMechanisms(options.Mechanisms)
-	if err != nil {
-		return nil, err
-	}
-	if hasFRER && options.Reliability == nil {
-		return nil, errors.New("FRER requires explicit reliability policy")
-	}
-	if !hasFRER && options.Reliability != nil {
-		return nil, errors.New("reliability policy supplied without FRER mechanism")
-	}
-
 	taskJSON, err := ExtractOptimizationTask(task)
 	if err != nil {
 		return nil, err
@@ -107,7 +96,7 @@ func BuildOptimizerRequest(
 		"schemaVersion":    "1.4",
 		"operation":        operation,
 		"optimizationTask": taskJSON,
-		"mechanisms":       mechanisms,
+		"mechanisms":       options.Mechanisms,
 		"forwardingPlane":  forwarding,
 	}
 	if devices, ok := caps["devices"].([]any); ok && len(devices) > 0 {
@@ -164,30 +153,6 @@ func operationFromIntent(intent optimizationcontract.Intent) (string, error) {
 	default:
 		return "", fmt.Errorf("cannot map OpenCNC intent %s to a v1.4 operation", intent.String())
 	}
-}
-
-func validateMechanisms(input []MechanismSelection) ([]MechanismSelection, bool, error) {
-	if len(input) == 0 {
-		return nil, false, errors.New("at least one mechanism (CBS, TAS, or FRER) is required")
-	}
-	seen := make(map[string]bool)
-	out := make([]MechanismSelection, 0, len(input))
-	for _, m := range input {
-		switch m.Name {
-		case "CBS", "TAS", "FRER":
-		default:
-			return nil, false, fmt.Errorf("unsupported mechanism %q", m.Name)
-		}
-		if seen[m.Name] {
-			return nil, false, fmt.Errorf("duplicate mechanism %q", m.Name)
-		}
-		if m.Name != "CBS" && len(m.Constraints) > 0 {
-			return nil, false, fmt.Errorf("%s constraints are not defined in v1.4; use optimizationTask.constraints instead", m.Name)
-		}
-		seen[m.Name] = true
-		out = append(out, m)
-	}
-	return out, seen["FRER"], nil
 }
 
 // applyStreamOptions adds explicit OaaS controls while filling omitted per-stream
