@@ -169,12 +169,7 @@ func ExtractPortCapabilities(model *forwardingplane.ForwardingPlaneModel) map[st
 				continue
 			}
 			c := port.GetCapabilities()
-			// End stations may perform FRER replication/elimination too. Keep
-			// their advertised TSN capabilities when any flag is enabled.
-			if node.GetType().String() == "END_STATION" &&
-				!c.GetSupportsFrer() && !c.GetSupportsTas() && !c.GetSupportsCbs() {
-				continue
-			}
+
 			ports[port.GetId()] = map[string]any{
 				"mechanisms": map[string]any{
 					"CBS":  map[string]any{"supported": c.GetSupportsCbs()},
