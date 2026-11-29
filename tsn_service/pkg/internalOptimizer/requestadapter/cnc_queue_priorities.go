@@ -6,8 +6,15 @@ import (
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 )
 
-// populates queuePriorityTable in request JSON v1.4 for configured eight-queue ports.
-// independently of the requested optimization mechanism.
+// OpenCNC does not currently provide an explicit queue scheduling
+// priority table. Based on Hamza's clarification on 15 November 2026,
+// TC7 has the highest priority and TC0 has the lowest priority.
+// Since OpenCNC represents egress queue IDs as traffic-class indices,
+// we derive the scheduling priority for eight-queue ports accordingly.
+//
+// This is a mechanism-independent CNC policy, not a hardware-verified
+// scheduling configuration. It should be replaced when authoritative
+// scheduling priority information becomes available from CNC.
 func ApplyDefaultQueuePriorities(
 	forwarding map[string]any,
 	model *forwardingplane.ForwardingPlaneModel,
