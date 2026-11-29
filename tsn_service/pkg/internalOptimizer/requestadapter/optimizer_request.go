@@ -194,8 +194,7 @@ func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOpt
 		key := definition["id"].(string)
 		options := controls[key] // Zero value means no explicit options were supplied.
 
-		// Temporary CNC defaults from Hamza. Explicit values take precedence,
-		// independently for each of the three decisions.
+		// Temporary CNC defaults from Hamza , because policing service is not currently available. Explicit values take precedence, independently for each of the three decisions.
 		routing, scheduling, placement := options.Routing, options.Scheduling, options.Placement
 		if routing == "" {
 			routing = "fixed"
