@@ -196,16 +196,22 @@ func TestP2DefaultsForExistingRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	decisions := p2Decisions(t, forwarding)
-	if decisions["routing"] != "fixed" || decisions["scheduling"] != "optimize" || decisions["placement"] != "fixed" {
+	if decisions["routing"] != "optimize" || decisions["scheduling"] != "optimize" || decisions["placement"] != "fixed" {
 		t.Fatalf("incorrect P2 defaults: %v", decisions)
 	}
 }
 
-func TestP2RejectsDefaultFixedWithoutRoute(t *testing.T) {
+func TestP2AllowsDefaultOptimizeWithoutRoute(t *testing.T) {
 	forwarding := p2Forwarding("02:00:00:00:00:01/1", false)
-	err := applyStreamOptions(forwarding, nil, "configuration")
-	if err == nil || !strings.Contains(err.Error(), "default fixed routing requires an existing path") {
-		t.Fatalf("missing route should reject default fixed routing, got %v", err)
+
+	if err := applyStreamOptions(forwarding, nil, "configuration"); err != nil {
+		t.Fatal(err)
+	}
+
+	decisions := p2Decisions(t, forwarding)
+
+	if decisions["routing"] != "optimize" {
+		t.Fatalf("expected optimize routing, got %v", decisions)
 	}
 }
 
@@ -235,7 +241,7 @@ func TestP2UsesDefaultForAllStreams(t *testing.T) {
 	}
 	first := p2Decisions(t, forwarding)
 	second := forwarding["streams"].([]any)[1].(map[string]any)["decisionVariables"].(map[string]any)
-	if first["routing"] != "fixed" || second["routing"] != "optimize" || second["scheduling"] != "optimize" || second["placement"] != "fixed" {
+	if first["routing"] != "optimize" || second["routing"] != "optimize" || second["scheduling"] != "optimize" || second["placement"] != "fixed" {
 		t.Fatalf("per-stream defaults or overrides incorrect: %v, %v", first, second)
 	}
 }
@@ -349,7 +355,7 @@ func TestB6MixedPerStreamDecisions(t *testing.T) {
 	first := streams[0].(map[string]any)["decisionVariables"].(map[string]any)
 	second := streams[1].(map[string]any)["decisionVariables"].(map[string]any)
 
-	if first["routing"] != "fixed" ||
+	if first["routing"] != "optimize" ||
 		first["scheduling"] != "optimize" ||
 		first["placement"] != "fixed" {
 		t.Fatalf("unexpected first stream decisions: %v", first)
@@ -424,5 +430,28 @@ func TestB4ZeroChangeLimitsPreserved(t *testing.T) {
 		if value != uint32(0) {
 			t.Fatalf("%s must be zero, got %v", field, value)
 		}
+	}
+}
+
+func TestP2RejectsExplicitFixedOrPreserveWithoutRoute(t *testing.T) {
+	id := "02:00:00:00:00:01/1"
+
+	for _, routing := range []string{"fixed", "preserve"} {
+		t.Run(routing, func(t *testing.T) {
+			forwarding := p2Forwarding(id, false)
+
+			err := applyStreamOptions(
+				forwarding,
+				map[string]StreamOptions{
+					id: {Routing: routing},
+				},
+				"configuration",
+			)
+
+			if err == nil ||
+				!strings.Contains(err.Error(), "routing requires existing path") {
+				t.Fatalf("expected missing path error, got %v", err)
+			}
+		})
 	}
 }

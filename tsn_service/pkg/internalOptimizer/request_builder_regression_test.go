@@ -200,7 +200,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 
 		for i, stream := range streams {
 			d := stream.DecisionVariables
-			if d.Routing != "fixed" ||
+			if d.Routing != "optimize" ||
 				d.Scheduling != "optimize" ||
 				d.Placement != "fixed" {
 				t.Fatalf("stream %d: unexpected decisions: %+v", i, d)

@@ -155,9 +155,11 @@ func operationFromIntent(intent optimizationcontract.Intent) (string, error) {
 	}
 }
 
-// applyStreamOptions adds explicit OaaS controls while filling omitted per-stream
-// decisions with the temporary CNC policy agreed for contract v1.4.
-// A default fixed route is never invented: it requires an actual supplied path.
+// applyStreamOptions adds explicit OaaS controls and fills
+// missing decisions using the temporary CNC policy.
+// Default routing is optimize because CNC may not provide
+// paths for newly added streams.
+// This revised default is pending team confirmation.
 func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOptions, operation string) error {
 	streams, ok := forwarding["streams"].([]any)
 	if !ok {
@@ -197,7 +199,7 @@ func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOpt
 		// Temporary CNC defaults from Hamza , because policing service is not currently available. Explicit values take precedence, independently for each of the three decisions.
 		routing, scheduling, placement := options.Routing, options.Scheduling, options.Placement
 		if routing == "" {
-			routing = "fixed"
+			routing = "optimize"
 		}
 		if scheduling == "" {
 			scheduling = "optimize"
@@ -218,11 +220,14 @@ func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOpt
 
 		if routing == "fixed" || routing == "preserve" {
 			config, _ := stream["configuration"].(map[string]any)
-			if config == nil || (lenArray(config["path"]) == 0 && lenArray(config["listenerPaths"]) == 0) {
-				if options.Routing == "" {
-					return fmt.Errorf("stream %s: default fixed routing requires an existing path; specify routing=optimize explicitly if routing must be optimized", key)
-				}
-				return fmt.Errorf("stream %s: %s routing requires existing path", key, routing)
+
+			if config == nil ||
+				(lenArray(config["path"]) == 0 &&
+					lenArray(config["listenerPaths"]) == 0) {
+				return fmt.Errorf(
+					"stream %s: %s routing requires existing path",
+					key, routing,
+				)
 			}
 		}
 		stream["decisionVariables"] = decisions
