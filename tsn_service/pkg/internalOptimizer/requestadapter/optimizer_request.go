@@ -257,13 +257,6 @@ func applyEthernetOverhead(forwarding map[string]any, controls map[string]Stream
 	return nil
 }
 
-func lenArray(value any) int {
-	if values, ok := value.([]any); ok {
-		return len(values)
-	}
-	return 0
-}
-
 // mergeCapabilities overlays externally known device/port hardware limits
 // onto CNC flags. External data takes precedence, including when proto3 false
 // meant "unset"; callers must provide authoritative values.
