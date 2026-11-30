@@ -133,6 +133,9 @@ func applyStagedStreamAdditions(
 		if err := json.Unmarshal(addition.Configuration, &cfg); err != nil || cfg == nil {
 			return fmt.Errorf("stream addition %s/%d has invalid configuration", key.MacAddress, key.UniqueID)
 		}
+
+		var timeAwareOffsetNs *uint64
+
 		// The response contains a complete StreamModel. This native pilot
 		// applies the generated path and the request-authorized PCP. The PCP
 		// can be absent in the preserved original because CNC's UNI overlay
@@ -174,6 +177,14 @@ func applyStagedStreamAdditions(
 					*configID.UniqueID != key.UniqueID {
 					return fmt.Errorf("stream addition %s/%d has conflicting configuration StreamId", key.MacAddress, key.UniqueID)
 				}
+			case "timeAwareOffsetNs":
+				if err := json.Unmarshal(value, &timeAwareOffsetNs); err != nil ||
+					timeAwareOffsetNs == nil {
+					return fmt.Errorf(
+						"stream addition %s/%d has invalid transmission offset",
+						key.MacAddress, key.UniqueID,
+					)
+				}
 			default:
 				return fmt.Errorf("stream addition %s/%d has unsupported configuration field %q",
 					key.MacAddress, key.UniqueID, field)
@@ -187,8 +198,11 @@ func applyStagedStreamAdditions(
 				return fmt.Errorf("stream addition %s/%d requires nonempty path", key.MacAddress, key.UniqueID)
 			}
 			routes = append(routes, nativeRouteUpdate{
-				StreamID:      &nativeRouteID{MacAddress: key.MacAddress, UniqueID: id.UniqueID},
-				Configuration: &nativeRouteConfiguration{Path: hops},
+				StreamID: &nativeRouteID{MacAddress: key.MacAddress, UniqueID: id.UniqueID},
+				Configuration: &nativeRouteConfiguration{
+					Path:              hops,
+					TimeAwareOffsetNs: timeAwareOffsetNs,
+				},
 			})
 		}
 	}

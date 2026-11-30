@@ -236,3 +236,31 @@ func TestApplyStagedAdditionsAtomicOnBadCBSAfterRoutes(t *testing.T) {
 		t.Fatal("bad CBS after routes modified original")
 	}
 }
+
+func TestApplyStagedAdditionsWithTransmissionOffsets(t *testing.T) {
+	original := stagedTwoStreamOriginal()
+	before := proto.Clone(original)
+	result := stagedTwoStreamResponse()
+
+	stagedAdditionConfig(result, 0)["timeAwareOffsetNs"] = 0
+	stagedAdditionConfig(result, 1)["timeAwareOffsetNs"] = 5000
+
+	got, err := applyValidatedOptimizerResponse(
+		validatedFixture(original, true, marshalStagedResponse(t, result)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, expected := range []uint64{0, 5000} {
+		offset := got.Streams[i].Configuration.TimeAwareOffsetNs
+
+		if offset == nil || *offset != expected {
+			t.Fatalf("stream %d: expected offset %d", i, expected)
+		}
+	}
+
+	if !proto.Equal(original, before) {
+		t.Fatal("original FPM was modified")
+	}
+}
