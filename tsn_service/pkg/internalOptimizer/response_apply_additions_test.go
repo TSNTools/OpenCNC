@@ -445,3 +445,67 @@ func TestApplyStagedAdditionsPreservesQueueAssignments(t *testing.T) {
 		t.Fatal("original FPM was modified")
 	}
 }
+
+// This verifies that changing a queue, changing its port, or removing an assignment is rejected without modifying the original FPM.
+func TestApplyStagedAdditionsRejectsQueueAssignmentChanges(t *testing.T) {
+	cases := []struct {
+		name   string
+		queues []any
+	}{
+		{
+			name: "changed queue",
+			queues: []any{
+				map[string]any{
+					"egressPortId": "P4",
+					"queueId":      6,
+				},
+			},
+		},
+		{
+			name:   "removed assignment",
+			queues: []any{},
+		},
+		{
+			name: "changed port",
+			queues: []any{
+				map[string]any{
+					"egressPortId": "P5",
+					"queueId":      5,
+				},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			original := stagedTwoStreamOriginal()
+
+			original.Streams[0].Configuration.QueueAssignments =
+				[]*streamconfig.QueueAssignment{
+					{
+						EgressPortId: "P4",
+						QueueId:      5,
+					},
+				}
+
+			before := proto.Clone(original)
+			result := stagedTwoStreamResponse()
+
+			stagedAdditionConfig(result, 0)["queueAssignments"] = tc.queues
+
+			updated, err := applyValidatedOptimizerResponse(
+				validatedFixture(original, true,
+					marshalStagedResponse(t, result)),
+			)
+
+			if err == nil || updated != nil ||
+				!strings.Contains(err.Error(), "unsupported queue assignment changes") {
+				t.Fatal("expected queue assignment change rejection")
+			}
+
+			if !proto.Equal(original, before) {
+				t.Fatal("original FPM was modified")
+			}
+		})
+	}
+}
