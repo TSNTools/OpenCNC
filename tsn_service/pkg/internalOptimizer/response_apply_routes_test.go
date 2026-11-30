@@ -353,3 +353,92 @@ func TestApplyValidatedStreamOffset(t *testing.T) {
 		t.Fatal("original model was modified")
 	}
 }
+func TestApplyValidatedNonzeroStreamOffset(t *testing.T) {
+	original := nativeRouteApplyOriginal()
+
+	original.Streams[0].Configuration.Path =
+		[]*streamconfig.StreamHop{{
+			HopNumber:     0,
+			BridgeId:      "SW1",
+			IngressPortId: "P1",
+			EgressPortId:  "P4",
+		}}
+
+	// Set an existing offset to verify that it is replaced.
+	original.Streams[0].Configuration.TimeAwareOffsetNs =
+		proto.Uint64(500)
+
+	before := proto.Clone(original)
+
+	payload := `{
+        "status": "success",
+        "solution": {
+            "changes": {
+                "streams": [{
+                    "streamId": {
+                        "macAddress": "02:00:00:00:00:01",
+                        "uniqueId": 7
+                    },
+                    "configuration": {
+                        "timeAwareOffsetNs": 1000
+                    }
+                }]
+            }
+        }
+    }`
+
+	updated, err := applyValidatedOptimizerResponse(
+		validatedFixture(original, true, payload),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
+	expected.Streams[0].Configuration.TimeAwareOffsetNs =
+		proto.Uint64(1000)
+
+	if !proto.Equal(updated, expected) {
+		t.Fatal("incorrect offset or unrelated fields modified")
+	}
+
+	if !proto.Equal(original, before) {
+		t.Fatal("original model was modified")
+	}
+}
+
+func TestApplyValidatedPathPreservesExistingOffset(t *testing.T) {
+	original := nativeRouteApplyOriginal()
+
+	// Set an existing transmission offset.
+	original.Streams[0].Configuration.TimeAwareOffsetNs =
+		proto.Uint64(500)
+
+	before := proto.Clone(original)
+
+	// Apply a path-only response without an offset field.
+	updated, err := applyValidatedOptimizerResponse(
+		validatedFixture(original, true, nativeGeneratedRouteFixture),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
+
+	expected.Streams[0].Configuration.Path =
+		[]*streamconfig.StreamHop{{
+			HopNumber:     0,
+			BridgeId:      "SW1",
+			IngressPortId: "P1",
+			EgressPortId:  "P4",
+		}}
+
+	if !proto.Equal(updated, expected) {
+		t.Fatal("incorrect path or unrelated fields modified")
+	}
+
+	if !proto.Equal(original, before) {
+		t.Fatal("original model was modified")
+	}
+}
