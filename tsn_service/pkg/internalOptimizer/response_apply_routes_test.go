@@ -442,3 +442,31 @@ func TestApplyValidatedPathPreservesExistingOffset(t *testing.T) {
 		t.Fatal("original model was modified")
 	}
 }
+
+func TestRejectStaleQueueAssignmentAfterRerouting(t *testing.T) {
+	original := nativeRouteApplyOriginal()
+
+	original.Streams[0].Configuration.QueueAssignments =
+		[]*streamconfig.QueueAssignment{
+			{
+				EgressPortId: "P5",
+				QueueId:      5,
+			},
+		}
+
+	before := proto.Clone(original)
+
+	// The returned path uses P4 instead of P5.
+	updated, err := applyValidatedOptimizerResponse(
+		validatedFixture(original, true, nativeGeneratedRouteFixture),
+	)
+
+	if err == nil || updated != nil ||
+		!strings.Contains(err.Error(), "stale or ambiguous queue assignment") {
+		t.Fatal("expected stale queue assignment rejection")
+	}
+
+	if !proto.Equal(original, before) {
+		t.Fatal("original FPM was modified")
+	}
+}
