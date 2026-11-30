@@ -18,7 +18,11 @@ func TestBuildRequestOptions(t *testing.T) {
 			if m.Name != mechanism {
 				t.Fatalf("expected %s, got %q", mechanism, m.Name)
 			}
-			if len(m.Constraints) != 0 {
+			if mechanism == "CBS" {
+				if m.Constraints["maxBestEffortFrameSizeBytes"] != defaultMaxBestEffortFrameSizeBytes {
+					t.Fatalf("incorrect CBS constraints: %v", m.Constraints)
+				}
+			} else if len(m.Constraints) != 0 {
 				t.Fatalf("unexpected mechanism constraints: %v", m.Constraints)
 			}
 		})

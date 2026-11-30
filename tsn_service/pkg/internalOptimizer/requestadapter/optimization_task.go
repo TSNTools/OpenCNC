@@ -23,10 +23,11 @@ func ExtractTaskID(
 func ExtractOptimizationTask(
 	task *optimizationcontract.OptimizationTask,
 ) (map[string]any, error) {
-	taskID, err := ExtractTaskID(task)
-	if err != nil {
-		return nil, err
+	if task == nil {
+		return nil, errors.New("nil optimization task")
 	}
+
+	taskID := task.GetTaskId()
 
 	result := map[string]any{
 		"taskId":  taskID,
@@ -62,19 +63,8 @@ func ExtractOptimizationTask(
 				return nil, errors.New("nil optimization objective")
 			}
 
-			metric := obj.GetMetric()
-			if metric == optimizationcontract.Metric_METRIC_UNSPECIFIED {
-				return nil, errors.New("unspecified optimization metric")
-			}
-			if _, valid := optimizationcontract.Metric_name[int32(metric)]; !valid {
-				return nil, errors.New("unknown optimization metric")
-			}
-			if obj.GetPriority() < 0 || obj.GetWeight() < 0 {
-				return nil, errors.New("negative priority or weight")
-			}
-
 			objectives = append(objectives, map[string]any{
-				"metric":   metric.String(),
+				"metric":   obj.GetMetric().String(),
 				"priority": obj.GetPriority(),
 				"weight":   obj.GetWeight(),
 			})
@@ -83,7 +73,7 @@ func ExtractOptimizationTask(
 		result["objectives"] = objectives
 	}
 
-	// Constraints: OpenCNC's nested Type becomes a string in v1.4.
+	// Constraints
 	if len(task.GetConstraints()) > 0 {
 		constraints := make([]map[string]any, 0, len(task.GetConstraints()))
 
@@ -92,16 +82,8 @@ func ExtractOptimizationTask(
 				return nil, errors.New("missing constraint type")
 			}
 
-			constraintType := constraint.GetType().GetId()
-			if constraintType == optimizationcontract.TypeId_TYPE_UNSPECIFIED {
-				return nil, errors.New("unspecified constraint type")
-			}
-			if _, valid := optimizationcontract.TypeId_name[int32(constraintType)]; !valid {
-				return nil, errors.New("unknown constraint type")
-			}
-
 			mapped := map[string]any{
-				"type":  constraintType.String(),
+				"type":  constraint.GetType().GetId().String(),
 				"value": constraint.GetValue(),
 			}
 
