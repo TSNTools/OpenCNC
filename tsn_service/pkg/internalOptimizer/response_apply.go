@@ -421,9 +421,35 @@ func applyStreamConfigurationUpdates(model *forwardingplane.ForwardingPlaneModel
 		// path is present. Routing authorization is the responsibility
 		// of contextual response validation, not native translation.
 		if len(update.Configuration.Path) > 0 {
+			// Ensure preserved queue assignments remain valid
+			// for the returned path.
+			for _, assignment := range original.Configuration.GetQueueAssignments() {
+				newHop := findUniqueEgressHop(hops, assignment.GetEgressPortId())
+
+				if newHop == nil {
+					return fmt.Errorf(
+						"stream %s/%d would retain a stale or ambiguous queue assignment",
+						key.MacAddress, key.UniqueID,
+					)
+				}
+
+				oldPath := original.Configuration.GetPath()
+
+				if len(oldPath) > 0 {
+					oldHop := findUniqueEgressHop(oldPath, assignment.GetEgressPortId())
+
+					if oldHop == nil ||
+						oldHop.GetBridgeId() != newHop.GetBridgeId() {
+						return fmt.Errorf(
+							"stream %s/%d would retain an incompatible queue assignment",
+							key.MacAddress, key.UniqueID,
+						)
+					}
+				}
+			}
+
 			original.Configuration.Path = hops
 		}
-
 		if update.Configuration.TimeAwareOffsetNs != nil {
 			original.Configuration.TimeAwareOffsetNs =
 				proto.Uint64(*update.Configuration.TimeAwareOffsetNs)
@@ -621,4 +647,23 @@ func mergeResponseGCL(
 	}
 
 	return existing, nil
+}
+
+// findUniqueEgressHop resolves a port to exactly one path hop.
+func findUniqueEgressHop(
+	path []*streamconfig.StreamHop,
+	portID string,
+) *streamconfig.StreamHop {
+	var found *streamconfig.StreamHop
+
+	for _, hop := range path {
+		if hop != nil && hop.GetEgressPortId() == portID {
+			if found != nil {
+				return nil
+			}
+			found = hop
+		}
+	}
+
+	return found
 }
