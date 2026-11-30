@@ -315,6 +315,9 @@ func TestApplyCombinedGCLAndStreamUpdates(t *testing.T) {
 	// Only the second stream is newly added.
 	changes["streamAdditions"] = stagedAdditionItems(result)[1:]
 	stagedAdditionConfig(result, 0)["timeAwareOffsetNs"] = 5000
+	stagedAdditionConfig(result, 0)["queueAssignments"] = []any{
+		map[string]any{"egressPortId": "P4", "queueId": 7},
+	}
 
 	// Update the existing stream.
 	changes["streams"] = []any{
@@ -371,6 +374,9 @@ func TestApplyCombinedGCLAndStreamUpdates(t *testing.T) {
 		proto.Uint64(5000)
 
 	expected.Streams[1].Configuration.Pcp = proto.Uint32(7)
+	expected.Streams[1].Configuration.QueueAssignments = []*streamconfig.QueueAssignment{
+		{EgressPortId: "P4", QueueId: 7},
+	}
 
 	expected.Streams[1].Configuration.Path =
 		[]*streamconfig.StreamHop{
@@ -446,63 +452,56 @@ func TestApplyStagedAdditionsPreservesQueueAssignments(t *testing.T) {
 	}
 }
 
-// This verifies that changing a queue, changing its port, or removing an assignment is rejected without modifying the original FPM.
-func TestApplyStagedAdditionsRejectsQueueAssignmentChanges(t *testing.T) {
+// Verify replacement, clearing, omission and rejection of unsafe native mappings.
+func TestApplyStagedAdditionsQueueAssignmentChanges(t *testing.T) {
 	cases := []struct {
-		name   string
-		queues []any
+		name    string
+		queues  []any
+		want    *uint32
+		wantErr bool
 	}{
-		{
-			name: "changed queue",
-			queues: []any{
-				map[string]any{
-					"egressPortId": "P4",
-					"queueId":      6,
-				},
-			},
-		},
-		{
-			name:   "removed assignment",
-			queues: []any{},
-		},
-		{
-			name: "changed port",
-			queues: []any{
-				map[string]any{
-					"egressPortId": "P5",
-					"queueId":      5,
-				},
-			},
-		},
+		{"changed queue to zero", []any{map[string]any{"egressPortId": "P4", "queueId": 0}}, proto.Uint32(0), false},
+		{"removed assignment", []any{}, nil, false},
+		{"omitted assignments", nil, proto.Uint32(5), false},
+		{"port not on path", []any{map[string]any{"egressPortId": "P5", "queueId": 5}}, nil, true},
+		{"queue outside physical range", []any{map[string]any{"egressPortId": "P4", "queueId": 8}}, nil, true},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			original := stagedTwoStreamOriginal()
-
-			original.Streams[0].Configuration.QueueAssignments =
-				[]*streamconfig.QueueAssignment{
-					{
-						EgressPortId: "P4",
-						QueueId:      5,
-					},
-				}
-
+			original.Streams[0].Configuration.QueueAssignments = []*streamconfig.QueueAssignment{
+				{EgressPortId: "P4", QueueId: 5},
+			}
 			before := proto.Clone(original)
 			result := stagedTwoStreamResponse()
-
-			stagedAdditionConfig(result, 0)["queueAssignments"] = tc.queues
-
-			updated, err := applyValidatedOptimizerResponse(
-				validatedFixture(original, true,
-					marshalStagedResponse(t, result)),
-			)
-
-			if err == nil || updated != nil ||
-				!strings.Contains(err.Error(), "unsupported queue assignment changes") {
-				t.Fatal("expected queue assignment change rejection")
+			if tc.queues == nil {
+				delete(stagedAdditionConfig(result, 0), "queueAssignments")
+			} else {
+				stagedAdditionConfig(result, 0)["queueAssignments"] = tc.queues
 			}
 
+			updated, err := applyValidatedOptimizerResponse(
+				validatedFixture(original, true, marshalStagedResponse(t, result)),
+			)
+			if tc.wantErr {
+				if err == nil || updated != nil || !strings.Contains(err.Error(), "queue assignment") {
+					t.Fatalf("expected unsafe queue assignment rejection, got %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				queues := updated.Streams[0].Configuration.GetQueueAssignments()
+				if tc.want == nil {
+					if len(queues) != 0 {
+						t.Fatal("expected assignments to be cleared")
+					}
+				} else if len(queues) != 1 || queues[0].GetEgressPortId() != "P4" ||
+					queues[0].GetQueueId() != *tc.want {
+					t.Fatal("incorrect queue assignment")
+				}
+			}
 			if !proto.Equal(original, before) {
 				t.Fatal("original FPM was modified")
 			}

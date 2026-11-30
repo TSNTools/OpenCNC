@@ -443,30 +443,66 @@ func TestApplyValidatedPathPreservesExistingOffset(t *testing.T) {
 	}
 }
 
-func TestRejectStaleQueueAssignmentAfterRerouting(t *testing.T) {
-	original := nativeRouteApplyOriginal()
-
-	original.Streams[0].Configuration.QueueAssignments =
-		[]*streamconfig.QueueAssignment{
-			{
-				EgressPortId: "P5",
-				QueueId:      5,
-			},
-		}
-
-	before := proto.Clone(original)
-
-	// The returned path uses P4 instead of P5.
-	updated, err := applyValidatedOptimizerResponse(
-		validatedFixture(original, true, nativeGeneratedRouteFixture),
-	)
-
-	if err == nil || updated != nil ||
-		!strings.Contains(err.Error(), "stale or ambiguous queue assignment") {
-		t.Fatal("expected stale queue assignment rejection")
+func TestApplyQueueAssignmentsWithStreamPath(t *testing.T) {
+	cases := []struct {
+		name     string
+		reroute  bool
+		queue    bool
+		wantPort string
+	}{
+		{"stale assignment after rerouting", true, false, ""},
+		{"reroute with replacement", true, true, "P4"},
+		{"queue-only update", false, true, "P5"},
 	}
 
-	if !proto.Equal(original, before) {
-		t.Fatal("original FPM was modified")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			original := nativeRouteApplyOriginal()
+			original.Streams[0].Configuration.Path = []*streamconfig.StreamHop{
+				{HopNumber: 0, BridgeId: "SW1", IngressPortId: "P1", EgressPortId: "P5"},
+			}
+			original.Streams[0].Configuration.QueueAssignments = []*streamconfig.QueueAssignment{
+				{EgressPortId: "P5", QueueId: 5},
+			}
+			before := proto.Clone(original)
+
+			payload := nativeModifyRoutePayload(t, func(result map[string]any) {
+				cfg := nativeStreamChanges(result)[0].(map[string]any)["configuration"].(map[string]any)
+				if !tc.reroute {
+					delete(cfg, "path")
+				}
+				if tc.queue {
+					cfg["queueAssignments"] = []any{
+						map[string]any{"egressPortId": tc.wantPort, "queueId": 0},
+					}
+				}
+			})
+
+			updated, err := applyValidatedOptimizerResponse(validatedFixture(original, true, payload))
+			if !tc.queue {
+				if err == nil || updated != nil ||
+					!strings.Contains(err.Error(), "stale or ambiguous queue assignment") {
+					t.Fatal("expected stale queue assignment rejection")
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
+				if tc.reroute {
+					expected.Streams[0].Configuration.Path[0].EgressPortId = tc.wantPort
+				}
+				expected.Streams[0].Configuration.QueueAssignments = []*streamconfig.QueueAssignment{
+					{EgressPortId: tc.wantPort, QueueId: 0},
+				}
+				if !proto.Equal(updated, expected) {
+					t.Fatal("incorrect native queue or path update")
+				}
+			}
+
+			if !proto.Equal(original, before) {
+				t.Fatal("original FPM was modified")
+			}
+		})
 	}
 }

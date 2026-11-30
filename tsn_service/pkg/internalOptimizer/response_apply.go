@@ -325,6 +325,7 @@ type nativeRouteHop struct {
 type nativeRouteConfiguration struct {
 	Path              []nativeRouteHop `json:"path"`
 	TimeAwareOffsetNs *uint64          `json:"timeAwareOffsetNs"`
+	QueueAssignments  json.RawMessage  `json:"queueAssignments,omitempty"`
 }
 type nativeRouteUpdate struct {
 	StreamID      *nativeRouteID            `json:"streamId"`
@@ -381,8 +382,9 @@ func applyStreamConfigurationUpdates(model *forwardingplane.ForwardingPlaneModel
 		if update.StreamID == nil || update.StreamID.MacAddress == "" || update.StreamID.UniqueID == nil ||
 			update.Configuration == nil ||
 			(len(update.Configuration.Path) == 0 &&
-				update.Configuration.TimeAwareOffsetNs == nil) {
-			return fmt.Errorf("stream route update %d requires composite streamId and nonempty configuration.path", i)
+				update.Configuration.TimeAwareOffsetNs == nil &&
+				len(update.Configuration.QueueAssignments) == 0) {
+			return fmt.Errorf("stream update %d requires composite streamId and supported configuration changes", i)
 		}
 		key := nativeStreamKey{update.StreamID.MacAddress, *update.StreamID.UniqueID}
 		if seen[key] {
@@ -420,7 +422,18 @@ func applyStreamConfigurationUpdates(model *forwardingplane.ForwardingPlaneModel
 		// Apply the validated path regardless of whether an existing
 		// path is present. Routing authorization is the responsibility
 		// of contextual response validation, not native translation.
-		if len(update.Configuration.Path) > 0 {
+		if len(update.Configuration.QueueAssignments) > 0 {
+			// Interpret explicit assignments against the resulting path.
+			path := original.Configuration.GetPath()
+			if len(hops) > 0 {
+				path = hops
+			}
+			assignments, err := decodeResponseQueueAssignments(model, path, update.Configuration.QueueAssignments)
+			if err != nil {
+				return fmt.Errorf("stream %s/%d: %w", key.MacAddress, key.UniqueID, err)
+			}
+			original.Configuration.QueueAssignments = assignments
+		} else if len(update.Configuration.Path) > 0 {
 			// Ensure preserved queue assignments remain valid
 			// for the returned path.
 			for _, assignment := range original.Configuration.GetQueueAssignments() {
@@ -447,7 +460,8 @@ func applyStreamConfigurationUpdates(model *forwardingplane.ForwardingPlaneModel
 					}
 				}
 			}
-
+		}
+		if len(hops) > 0 {
 			original.Configuration.Path = hops
 		}
 		if update.Configuration.TimeAwareOffsetNs != nil {
@@ -647,6 +661,61 @@ func mergeResponseGCL(
 	}
 
 	return existing, nil
+}
+
+// decodeResponseQueueAssignments maps a supplied replacement list to native
+// queues on the effective path. An explicit empty list clears assignments.
+func decodeResponseQueueAssignments(
+	model *forwardingplane.ForwardingPlaneModel,
+	path []*streamconfig.StreamHop,
+	raw json.RawMessage,
+) ([]*streamconfig.QueueAssignment, error) {
+	var entries []struct {
+		EgressPortID string  `json:"egressPortId"`
+		QueueID      *uint32 `json:"queueId"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&entries); err != nil || entries == nil {
+		return nil, fmt.Errorf("queueAssignments must be an array of native queue assignments")
+	}
+
+	assignments := make([]*streamconfig.QueueAssignment, 0, len(entries))
+	for _, entry := range entries {
+		if entry.EgressPortID == "" || entry.QueueID == nil {
+			return nil, fmt.Errorf("queue assignment requires egressPortId and queueId")
+		}
+		hop := findUniqueEgressHop(path, entry.EgressPortID)
+		if hop == nil {
+			return nil, fmt.Errorf("queue assignment port %q is absent or ambiguous on the resulting path", entry.EgressPortID)
+		}
+
+		// Resolve the native physical port using the bridge and egress port.
+		var queueCount int32
+		nodeMatches, portMatches := 0, 0
+		for _, node := range model.GetTopology().GetNodes() {
+			if node.GetName() != hop.GetBridgeId() {
+				continue
+			}
+			nodeMatches++
+			for _, port := range node.GetPorts() {
+				if port.GetId() == entry.EgressPortID {
+					portMatches++
+					queueCount = port.GetNumberOfQueues()
+				}
+			}
+		}
+		if nodeMatches != 1 || portMatches != 1 || queueCount <= 0 ||
+			uint64(*entry.QueueID) >= uint64(queueCount) {
+			return nil, fmt.Errorf("queue assignment %s/%s/%d cannot be mapped to a physical queue",
+				hop.GetBridgeId(), entry.EgressPortID, *entry.QueueID)
+		}
+		assignments = append(assignments, &streamconfig.QueueAssignment{
+			EgressPortId: entry.EgressPortID,
+			QueueId:      *entry.QueueID,
+		})
+	}
+	return assignments, nil
 }
 
 // findUniqueEgressHop resolves a port to exactly one path hop.

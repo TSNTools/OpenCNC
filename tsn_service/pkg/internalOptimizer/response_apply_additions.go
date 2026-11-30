@@ -135,6 +135,7 @@ func applyStagedStreamAdditions(
 		}
 
 		var timeAwareOffsetNs *uint64
+		var queueAssignments json.RawMessage
 
 		// The response contains a complete StreamModel. This native pilot
 		// applies the generated path and the request-authorized PCP. The PCP
@@ -165,33 +166,8 @@ func applyStagedStreamAdditions(
 					return fmt.Errorf("stream addition %s/%d contains unsupported enabled change", key.MacAddress, key.UniqueID)
 				}
 			case "queueAssignments":
-				var queues []struct {
-					EgressPortID string  `json:"egressPortId"`
-					QueueID      *uint32 `json:"queueId"`
-				}
-
-				existing := staged.GetConfiguration().GetQueueAssignments()
-
-				if err := json.Unmarshal(value, &queues); err != nil ||
-					len(queues) != len(existing) {
-					return fmt.Errorf(
-						"stream addition %s/%d contains unsupported queue assignment changes",
-						key.MacAddress, key.UniqueID,
-					)
-				}
-
-				// Accept unchanged queue assignments without modifying them.
-				for i, queue := range queues {
-					if existing[i] == nil ||
-						queue.QueueID == nil ||
-						queue.EgressPortID != existing[i].GetEgressPortId() ||
-						*queue.QueueID != existing[i].GetQueueId() {
-						return fmt.Errorf(
-							"stream addition %s/%d contains unsupported queue assignment changes",
-							key.MacAddress, key.UniqueID,
-						)
-					}
-				}
+				// The common native stream mapper handles replacement and safety checks.
+				queueAssignments = value
 			case "streamId":
 				var configID nativeRouteID
 				if err := json.Unmarshal(value, &configID); err != nil ||
@@ -224,6 +200,7 @@ func applyStagedStreamAdditions(
 				Configuration: &nativeRouteConfiguration{
 					Path:              hops,
 					TimeAwareOffsetNs: timeAwareOffsetNs,
+					QueueAssignments:  queueAssignments,
 				},
 			})
 		}
