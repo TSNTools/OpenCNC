@@ -25,16 +25,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// applyValidatedOptimizerResponse maps a validated standard OptimizerResponse
-// onto the PRESERVED native ForwardingPlaneModel. The mapping is driven by
-// solution.changes fields, NOT by optimizer ID or algorithm type.
+// applyValidatedOptimizerResponse applies validated configuration changes
+// to a clone of the original ForwardingPlaneModel, independently of the
+// optimizer or algorithm type.
 //
-// Phase 1 supports CBS queue changes, existing-stream paths, and staged
-// ADD_STREAM path/PCP reconciliation. Other native response fields remain
-// unsupported and fail closed. Future mappings
-// should extend only supported change paths, not optimizer-specific mergers.
-// Unsupported paths fail closed. No deployment or storage write occurs here.
-// The caller must supply a result validated by the pinned shared contract.
+// Supports CBS, GCL, and stream configuration updates while preserving
+// unrelated fields. Unsupported changes are rejected.
+//
+// Performs only native mapping and defensive safety checks.
+// Shared contract validation must be completed beforehand.
+// Coordinate FPM updates
 func applyValidatedOptimizerResponse(
 	validated *validatedOptimizationResult,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
@@ -202,7 +202,7 @@ func applyValidatedOptimizerResponse(
 			}
 
 			if len(portDelta.GCL) > 0 {
-				gcl, err := decodeResponseGCL(portDelta.GCL)
+				gcl, err := mergeResponseGCL(port.Gcl, portDelta.GCL)
 				if err != nil {
 					return nil, fmt.Errorf("apply GCL: %w", err)
 				}
@@ -511,6 +511,7 @@ func findOrAppendCBSConfig(queue *topology_config.QueueConfig, queueID uint32) (
 	return found, true, nil
 }
 
+// JSON decoding and native safety checks
 func decodeResponseGCL(raw json.RawMessage) (*qbv.GateControlList, error) {
 	var data map[string]json.RawMessage
 
@@ -564,4 +565,60 @@ func decodeResponseGCL(raw json.RawMessage) (*qbv.GateControlList, error) {
 	}
 
 	return &gcl, nil
+}
+
+// GCL replacement and metadata preservation
+// optional metadata that is not explicitly updated.
+// The existing GCL belongs to the cloned forwarding-plane model.
+func mergeResponseGCL(
+	existing *qbv.GateControlList,
+	raw json.RawMessage,
+) (*qbv.GateControlList, error) {
+	updated, err := decodeResponseGCL(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	// Initial configuration: no existing GCL to preserve.
+	if existing == nil {
+		return updated, nil
+	}
+
+	// Identify explicitly provided fields, including zero values.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+
+	// Replace the schedule atomically.
+	existing.CycleTime = updated.CycleTime
+	existing.Entries = updated.Entries
+
+	// Update optional metadata only when explicitly provided.
+	if _, ok := fields["scheduleId"]; ok {
+		existing.ScheduleId = updated.ScheduleId
+	}
+
+	if _, ok := fields["baseTime"]; ok {
+		existing.BaseTime = updated.BaseTime
+	}
+
+	if _, ok := fields["baseTimeRef"]; ok {
+		existing.BaseTimeRef = updated.BaseTimeRef
+	}
+
+	if _, ok := fields["adminState"]; ok {
+		existing.AdminState = updated.AdminState
+	}
+
+	if _, ok := fields["description"]; ok {
+		existing.Description = updated.Description
+	}
+
+	if _, ok := fields["interfaceTimeOffsetNs"]; ok {
+		existing.InterfaceTimeOffsetNs =
+			updated.InterfaceTimeOffsetNs
+	}
+
+	return existing, nil
 }
