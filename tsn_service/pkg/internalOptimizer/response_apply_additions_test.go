@@ -9,6 +9,8 @@ import (
 	streamconfig "OpenCNC/common/structures/stream_config"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 
+	"OpenCNC/common/structures/qbv"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -298,5 +300,106 @@ func TestApplyStagedAdditionsWithExistingPaths(t *testing.T) {
 				t.Fatal("original FPM was modified")
 			}
 		})
+	}
+}
+
+func TestApplyCombinedGCLAndStreamUpdates(t *testing.T) {
+	original := stagedTwoStreamOriginal()
+	original.Streams[0].Configuration.TimeAwareOffsetNs =
+		proto.Uint64(1000)
+
+	before := proto.Clone(original)
+	result := stagedTwoStreamResponse()
+	changes := stagedAdditionChanges(result)
+
+	// Only the second stream is newly added.
+	changes["streamAdditions"] = stagedAdditionItems(result)[1:]
+	stagedAdditionConfig(result, 0)["timeAwareOffsetNs"] = 5000
+
+	// Update the existing stream.
+	changes["streams"] = []any{
+		map[string]any{
+			"streamId": map[string]any{
+				"macAddress": "02:00:00:00:00:01",
+				"uniqueId":   7,
+			},
+			"configuration": map[string]any{
+				"timeAwareOffsetNs": 2000,
+			},
+		},
+	}
+
+	// Replace the existing GCL.
+	changes["configuration"] = map[string]any{
+		"nodeConfigs": []any{
+			map[string]any{
+				"nodeId": "SW1",
+				"portConfigs": []any{
+					map[string]any{
+						"portId": "P4",
+						"gcl": map[string]any{
+							"cycleTime":  1000000,
+							"adminState": "ENABLED",
+							"entries": []any{
+								map[string]any{
+									"index":        0,
+									"timeInterval": 1000000,
+									"gateStates":   "CQ==",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	updated, err := applyValidatedOptimizerResponse(
+		validatedFixture(original, true,
+			marshalStagedResponse(t, result)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
+
+	expected.Streams[0].Configuration.TimeAwareOffsetNs =
+		proto.Uint64(2000)
+
+	expected.Streams[1].Configuration.TimeAwareOffsetNs =
+		proto.Uint64(5000)
+
+	expected.Streams[1].Configuration.Pcp = proto.Uint32(7)
+
+	expected.Streams[1].Configuration.Path =
+		[]*streamconfig.StreamHop{
+			{
+				HopNumber:     0,
+				BridgeId:      "SW1",
+				IngressPortId: "P1",
+				EgressPortId:  "P4",
+			},
+		}
+
+	expected.Configuration.NodeConfigs[0].PortConfigs[0].Gcl =
+		&qbv.GateControlList{
+			CycleTime:  1000000,
+			AdminState: qbv.AdminState_ENABLED,
+			Entries: []*qbv.GateControlEntry{
+				{
+					Index:        0,
+					TimeInterval: 1000000,
+					GateStates:   []byte{9},
+				},
+			},
+		}
+
+	if !proto.Equal(updated, expected) {
+		t.Fatal("combined GCL and stream application failed")
+	}
+
+	if !proto.Equal(original, before) {
+		t.Fatal("original FPM was modified")
 	}
 }
