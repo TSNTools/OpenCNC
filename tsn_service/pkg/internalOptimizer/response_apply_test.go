@@ -339,3 +339,42 @@ func TestApplyValidatedGCLResponse(t *testing.T) {
 		t.Fatal("original model was modified")
 	}
 }
+func TestDecodeResponseGCLGateStates(t *testing.T) {
+	tests := []struct {
+		name    string
+		entry   string
+		wantErr bool
+	}{
+		{
+			name:    "missing bitmap",
+			entry:   `{"index":0,"timeInterval":1000}`,
+			wantErr: true,
+		},
+		{
+			name:    "empty bitmap",
+			entry:   `{"index":0,"timeInterval":1000,"gateStates":""}`,
+			wantErr: true,
+		},
+		{
+			name:  "valid bitmap",
+			entry: `{"index":0,"timeInterval":1000,"gateStates":"AQ=="}`,
+		},
+		{
+			name:  "zero bitmap",
+			entry: `{"index":0,"timeInterval":1000,"gateStates":"AA=="}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payload := `{"cycleTime":1000,"entries":[` +
+				tt.entry + `]}`
+
+			_, err := decodeResponseGCL([]byte(payload))
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("wantErr=%v, got %v", tt.wantErr, err)
+			}
+		})
+	}
+}

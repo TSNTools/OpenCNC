@@ -552,6 +552,16 @@ func decodeResponseGCL(raw json.RawMessage) (*qbv.GateControlList, error) {
 	if gcl.GetCycleTime() == 0 || len(gcl.GetEntries()) == 0 {
 		return nil, fmt.Errorf("incomplete GCL schedule")
 	}
+	// A native CNC GCL entry requires a gate-state bitmap.
+	// Do not infer gate states from OaaS annotations.
+	for _, entry := range gcl.GetEntries() {
+		if len(entry.GetGateStates()) == 0 {
+			return nil, fmt.Errorf(
+				"GCL entry %d has no gate-state bitmap",
+				entry.GetIndex(),
+			)
+		}
+	}
 
 	return &gcl, nil
 }
