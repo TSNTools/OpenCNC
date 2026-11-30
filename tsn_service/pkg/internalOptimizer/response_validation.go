@@ -14,6 +14,13 @@ import (
 	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
 )
 
+type responseValidationContext struct {
+	JobID        string
+	Original     *forwardingplane.ForwardingPlaneModel
+	RequestJSON  []byte
+	BaselineJSON []byte
+}
+
 // validatedOptimizationResult is intentionally private to internalOptimizer.
 // The preserved native model is not mutated during retrieval or validation.
 // Any subsequent configuration merge must clone Original first.
@@ -62,43 +69,17 @@ func contractBaselineForJob(
 // the status and result envelopes before returning the optimizer payload.
 // Passing the same jobID twice to the shared validator is safe only because
 // that independent Manager correlation has already succeeded at this boundary.
-func validateRetrievedOptimizerPayload(jobID string, optimizerJSON []byte) (*validatedOptimizationResult, error) {
-	originalRequestJSON, err := loadJobRequest(jobID)
+func validateRetrievedOptimizerPayload(
+	jobID string,
+	optimizerJSON []byte,
+) (*validatedOptimizationResult, error) {
+
+	validationContext, err := loadResponseValidationContext(jobID)
 	if err != nil {
-		return nil, fmt.Errorf("response validation original request: %w", err)
-	}
-	original, err := loadSnapshotForJob(jobID)
-	if err != nil {
-		return nil, fmt.Errorf("response validation preserved snapshot: %w", err)
-	}
-	baselineJSON, err := contractBaselineForJob(originalRequestJSON, original)
-	if err != nil {
-		return nil, fmt.Errorf("response validation baseline: %w", err)
+		return nil, err
 	}
 
-	report, err := tsncontracts.ValidateOptimizerResponseWithContextJSON(
-		optimizerJSON, originalRequestJSON, baselineJSON, jobID, jobID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("shared optimizer response validation: %w", err)
-	}
-	if report == nil {
-		return nil, fmt.Errorf("shared optimizer response validation returned no report")
-	}
-	var result struct {
-		Status string `json:"status"`
-	}
-	if err := json.Unmarshal(optimizerJSON, &result); err != nil {
-		return nil, fmt.Errorf("decode validated optimizer result status: %w", err)
-	}
-	if result.Status != "success" {
-		return nil, fmt.Errorf("optimizer result is not successful (status: %s)", result.Status)
-	}
-	return &validatedOptimizationResult{
-		Original:        original,
-		OptimizerResult: append(json.RawMessage(nil), optimizerJSON...),
-		Validation:      report,
-	}, nil
+	return validateOptimizerPayload(optimizerJSON, validationContext)
 }
 
 // It validates but DOES NOT apply optimizer changes or return an updated FPM.
@@ -106,13 +87,99 @@ func waitAndValidateOptimizationResult(ctx context.Context, jobID string) (*vali
 	return waitAndValidateOptimizationResultWithTimings(ctx, jobID, nil)
 }
 
-func waitAndValidateOptimizationResultWithTimings(ctx context.Context, jobID string, timings *oaasTimingRecorder) (*validatedOptimizationResult, error) {
-	resultJSON, err := waitForCompletedManagerResultWithTimings(ctx, jobID, timings)
+func waitAndValidateOptimizationResultWithTimings(
+	ctx context.Context,
+	jobID string,
+	timings *oaasTimingRecorder,
+) (*validatedOptimizationResult, error) {
+
+	resultJSON, err := waitForCompletedManagerResultWithTimings(
+		ctx, jobID, timings,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("retrieve completed Manager result: %w", err)
 	}
+
+	// Load the saved response validation context.
 	started := time.Now()
-	validated, err := validateRetrievedOptimizerPayload(jobID, resultJSON)
+	validationContext, err := loadResponseValidationContext(jobID)
+	timings.record("oaas_response_context_ms", started, err == nil)
+	if err != nil {
+		return nil, err
+	}
+
+	// Validate the optimizer response.
+	started = time.Now()
+	validated, err := validateOptimizerPayload(
+		resultJSON, validationContext,
+	)
 	timings.record("oaas_response_validation_ms", started, err == nil)
+
 	return validated, err
+}
+
+func loadResponseValidationContext(jobID string) (*responseValidationContext, error) {
+	requestJSON, err := loadJobRequest(jobID)
+	if err != nil {
+		return nil, fmt.Errorf("response validation original request: %w", err)
+	}
+
+	original, err := loadSnapshotForJob(jobID)
+	if err != nil {
+		return nil, fmt.Errorf("response validation preserved snapshot: %w", err)
+	}
+
+	baselineJSON, err := contractBaselineForJob(requestJSON, original)
+	if err != nil {
+		return nil, fmt.Errorf("response validation baseline: %w", err)
+	}
+
+	return &responseValidationContext{
+		JobID:        jobID,
+		Original:     original,
+		RequestJSON:  requestJSON,
+		BaselineJSON: baselineJSON,
+	}, nil
+}
+func validateOptimizerPayload(
+	optimizerJSON []byte,
+	validationContext *responseValidationContext,
+) (*validatedOptimizationResult, error) {
+
+	if validationContext == nil {
+		return nil, fmt.Errorf("response validation context is required")
+	}
+
+	report, err := tsncontracts.ValidateOptimizerResponseWithContextJSON(
+		optimizerJSON,
+		validationContext.RequestJSON,
+		validationContext.BaselineJSON,
+		validationContext.JobID,
+		validationContext.JobID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("shared optimizer response validation: %w", err)
+	}
+
+	if report == nil {
+		return nil, fmt.Errorf("shared optimizer response validation returned no report")
+	}
+
+	var result struct {
+		Status string `json:"status"`
+	}
+
+	if err := json.Unmarshal(optimizerJSON, &result); err != nil {
+		return nil, fmt.Errorf("decode validated optimizer result status: %w", err)
+	}
+
+	if result.Status != "success" {
+		return nil, fmt.Errorf("optimizer result is not successful (status: %s)", result.Status)
+	}
+
+	return &validatedOptimizationResult{
+		Original:        validationContext.Original,
+		OptimizerResult: append(json.RawMessage(nil), optimizerJSON...),
+		Validation:      report,
+	}, nil
 }
