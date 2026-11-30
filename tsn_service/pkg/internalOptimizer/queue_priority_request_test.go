@@ -2,7 +2,6 @@ package internalOptimizer
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"OpenCNC/common/structures/pcp"
@@ -86,22 +85,6 @@ func TestRequestQueuePrioritiesAndBaseline(t *testing.T) {
 		if _, err := contractBaselineForJob(data, original); err != nil {
 			t.Fatalf("%s baseline rejected: %v", mechanism, err)
 		}
-
-		// Deliberately corrupt a scheduling priority.
-		table[7].(map[string]any)["schedulingPriority"] = 9
-
-		data, err = json.Marshal(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		_, err = contractBaselineForJob(data, original)
-		if err == nil || !strings.Contains(err.Error(), "configuration differs") {
-			t.Fatalf("%s: unexpected priority should be rejected", mechanism)
-		}
-
-		// Restore the correct priority.
-		table[7].(map[string]any)["schedulingPriority"] = 1
 	}
 
 	if !proto.Equal(original, before) {

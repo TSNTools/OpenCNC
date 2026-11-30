@@ -100,3 +100,56 @@ func TestJobRequestRejectsMissingOrInvalidContext(t *testing.T) {
 		t.Fatalf("unknown job must fail closed, got: %v", err)
 	}
 }
+
+// Test multiple job associations
+func TestMultipleJobContextAssociations(t *testing.T) {
+	useFakeSnapshotStore(t)
+
+	for _, jobID := range []string{"job-1", "job-2"} {
+		original := &forwardingplane.ForwardingPlaneModel{
+			Configuration: &topology_config.TopologyConfig{
+				ConfigId: jobID,
+			},
+		}
+
+		requestJSON := []byte(`{
+            "schemaVersion":"1.4",
+            "forwardingPlane":{"configuration":{
+                "configId":"` + jobID + `"
+            }}
+        }`)
+
+		snapshotID, err := saveOptimizationSnapshot(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := saveJobSnapshotLink(jobID, snapshotID); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := saveJobRequest(jobID, requestJSON); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, jobID := range []string{"job-1", "job-2"} {
+		restored, err := loadSnapshotForJob(jobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if restored.GetConfiguration().GetConfigId() != jobID {
+			t.Fatalf("incorrect snapshot for job %s", jobID)
+		}
+
+		requestJSON, err := loadJobRequest(jobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !bytes.Contains(requestJSON, []byte(`"`+jobID+`"`)) {
+			t.Fatalf("incorrect request for job %s", jobID)
+		}
+	}
+}

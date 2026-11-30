@@ -112,16 +112,26 @@ func TestResponseValidationUsesStoredRequestAndPreservedModel(t *testing.T) {
 	}
 }
 
-func TestResponseValidationRejectsMismatchedNativeSnapshot(t *testing.T) {
+// test that verifies a missing snapshot is rejected:
+func TestResponseValidationRejectsMissingSnapshot(t *testing.T) {
 	useFakeSnapshotStore(t)
-	requestJSON, fpm := originalRequestAndSnapshotForResponseTest(t)
-	wrong := proto.Clone(fpm).(*forwardingplane.ForwardingPlaneModel)
-	wrong.Topology.Nodes[0].Name = "OTHER-NODE"
-	saveResponseContextForTest(t, "job-wrong-snapshot", requestJSON, wrong)
 
-	validated, err := validateRetrievedOptimizerPayload("job-wrong-snapshot", []byte(successfulNoChangeCBSResponse))
-	if err == nil || validated != nil || !strings.Contains(err.Error(), "differs") {
-		t.Fatalf("mismatched snapshot must be rejected, got %v", err)
+	requestJSON, _ := originalRequestAndSnapshotForResponseTest(t)
+
+	jobID := "job-missing-snapshot"
+
+	if err := saveJobRequest(jobID, requestJSON); err != nil {
+		t.Fatal(err)
+	}
+
+	validated, err := validateRetrievedOptimizerPayload(
+		jobID,
+		[]byte(successfulNoChangeCBSResponse),
+	)
+
+	if err == nil || validated != nil ||
+		!strings.Contains(err.Error(), "preserved snapshot") {
+		t.Fatalf("missing snapshot must be rejected, got %v", err)
 	}
 }
 

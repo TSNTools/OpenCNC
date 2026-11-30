@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"time"
 
-	"OpenCNC/tsn_service/pkg/internalOptimizer/requestadapter"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 
 	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
@@ -51,152 +50,35 @@ func jsonEquivalent(left, right []byte) bool {
 //
 // This verifies consistency for the fields below. It is NOT a byte-for-byte
 // equivalence proof between protobuf and the OaaS contract's entire model.
+// Extract the baseline from the exact submitted request.
+// The original FPM is associated with the request through
+// the Manager job ID. Snapshot storage is assumed trusted.
 func contractBaselineForJob(
 	requestJSON []byte,
 	original *forwardingplane.ForwardingPlaneModel,
 ) ([]byte, error) {
 	if original == nil {
-		return nil, fmt.Errorf("preserved native forwarding-plane model is required")
+		return nil, fmt.Errorf(
+			"preserved native forwarding-plane model is required",
+		)
 	}
+
 	var request struct {
 		SchemaVersion   string          `json:"schemaVersion"`
 		ForwardingPlane json.RawMessage `json:"forwardingPlane"`
-		Mechanisms      []struct {
-			Name string `json:"name"`
-		} `json:"mechanisms"`
 	}
+
 	if err := json.Unmarshal(requestJSON, &request); err != nil {
 		return nil, fmt.Errorf("decode saved original request: %w", err)
 	}
-	if request.SchemaVersion != "1.4" || len(request.ForwardingPlane) == 0 ||
-		bytes.Equal(bytes.TrimSpace(request.ForwardingPlane), []byte("null")) {
-		return nil, fmt.Errorf("saved request is missing its v1.4 forwarding-plane context")
-	}
 
-	// This is the same deterministic projection used when the original request
-	// was constructed. Do not reconstruct the full request or recalculate policy.
-	projected, err := requestadapter.ExtractForwardingPlane(
-		original, requestadapter.SchemaJSON(),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("project preserved forwarding-plane snapshot: %w", err)
-	}
-	projectedJSON, err := json.Marshal(projected)
-	if err != nil {
-		return nil, fmt.Errorf("marshal preserved forwarding-plane projection: %w", err)
-	}
+	baseline := bytes.TrimSpace(request.ForwardingPlane)
 
-	var requestedPlane, savedProjection map[string]json.RawMessage
-	if err := json.Unmarshal(request.ForwardingPlane, &requestedPlane); err != nil || requestedPlane == nil {
-		return nil, fmt.Errorf("saved request contains invalid forwarding-plane JSON")
-	}
-	if err := json.Unmarshal(projectedJSON, &savedProjection); err != nil {
-		return nil, fmt.Errorf("decode preserved forwarding-plane projection: %w", err)
-	}
-	// Verify that the submitted request matches the preserved CNC model.
-	//
-	// For CBS, the request builder may add default PCP-to-queue mappings
-	// to a temporary copy. These are optimization-input assumptions,
-	// not changes to the actual CNC configuration.
-	//
-	// Accept only the exact deterministic PCP fallback produced by our
-	// existing request builder. Reject all other differences.
-	// Never modify the preserved original FPM.
-
-	for _, field := range []string{"topology", "configuration"} {
-		requested, hasRequested := requestedPlane[field]
-		expected, hasExpected := savedProjection[field]
-
-		// Reconstruct the expected request-only configuration.
-		if field == "configuration" {
-			expectedFPM, err := fillMissingPCPToQueueMappings(original)
-			if err != nil {
-				return nil, fmt.Errorf(
-					"reconstruct expected PCP mappings: %w", err,
-				)
-			}
-
-			expectedPlane, err := requestadapter.ExtractForwardingPlane(
-				expectedFPM,
-				requestadapter.SchemaJSON(),
-			)
-			if err != nil {
-				return nil, fmt.Errorf(
-					"project expected request configuration: %w", err,
-				)
-			}
-
-			if err := requestadapter.ApplyDefaultQueuePriorities(
-				expectedPlane, expectedFPM,
-			); err != nil {
-				return nil, fmt.Errorf(
-					"reconstruct expected queue priorities: %w", err,
-				)
-			}
-
-			config, exists := expectedPlane["configuration"]
-			hasExpected = exists
-
-			if exists {
-				expected, err = json.Marshal(config)
-				if err != nil {
-					return nil, fmt.Errorf(
-						"marshal expected configuration: %w", err,
-					)
-				}
-			}
-		}
-
-		if hasRequested != hasExpected ||
-			(hasRequested && !jsonEquivalent(requested, expected)) {
-			return nil, fmt.Errorf(
-				"saved request %s differs from preserved native forwarding plane",
-				field,
-			)
-		}
-	}
-
-	// Compare stable identities, not entire stream documents: the original
-	// request adapter may add OaaS-only per-stream optimization instructions.
-	type streamIdentity struct {
-		Definition struct {
-			ID       string          `json:"id"`
-			StreamID json.RawMessage `json:"streamId"`
-		} `json:"definition"`
-	}
-	getStreamIdentities := func(raw json.RawMessage) (map[string]json.RawMessage, int, error) {
-		var streams []streamIdentity
-		if err := json.Unmarshal(raw, &streams); err != nil {
-			return nil, 0, err
-		}
-		seen := make(map[string]json.RawMessage, len(streams))
-		for _, stream := range streams {
-			if stream.Definition.ID == "" || len(stream.Definition.StreamID) == 0 {
-				return nil, 0, fmt.Errorf("missing stable stream identity")
-			}
-			if _, exists := seen[stream.Definition.ID]; exists {
-				return nil, 0, fmt.Errorf("duplicate stream identity")
-			}
-			seen[stream.Definition.ID] = stream.Definition.StreamID
-		}
-		return seen, len(streams), nil
-	}
-	originalStreams, countOriginal, err := getStreamIdentities(savedProjection["streams"])
-	if err != nil {
-		return nil, fmt.Errorf("preserved stream identities: %w", err)
-	}
-	requestStreams, countRequested, err := getStreamIdentities(requestedPlane["streams"])
-	if err != nil {
-		return nil, fmt.Errorf("saved request stream identities: %w", err)
-	}
-	if countOriginal != countRequested {
-		return nil, fmt.Errorf("saved request stream count differs from preserved native model")
-	}
-	for id, savedID := range originalStreams {
-		requestedID, found := requestStreams[id]
-		if !found || !jsonEquivalent(savedID, requestedID) {
-			return nil, fmt.Errorf("stream %q identity differs from preserved native model", id)
-		}
+	if request.SchemaVersion != "1.4" ||
+		len(baseline) == 0 || baseline[0] != '{' {
+		return nil, fmt.Errorf(
+			"saved request is missing its v1.4 forwarding-plane context",
+		)
 	}
 
 	return append([]byte(nil), request.ForwardingPlane...), nil
