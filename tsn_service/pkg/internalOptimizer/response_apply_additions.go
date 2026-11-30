@@ -137,11 +137,9 @@ func applyStagedStreamAdditions(
 		var timeAwareOffsetNs *uint64
 		var queueAssignments json.RawMessage
 
-		// The response contains a complete StreamModel. This native pilot
-		// applies the generated path and the request-authorized PCP. The PCP
-		// can be absent in the preserved original because CNC's UNI overlay
-		// sets it on a REQUEST-ONLY copy; do not lose that requested priority.
-		// Other native/OaaS changes fail closed until explicitly supported.
+		// Map supported configuration fields for staged streams.
+		// Preserve request-authorized PCP, paths, transmission offsets
+		// and queue assignments. Reject unsupported fields.
 		for field, value := range cfg {
 			switch field {
 			case "path":
@@ -210,8 +208,8 @@ func applyStagedStreamAdditions(
 	if err != nil {
 		return fmt.Errorf("marshal staged routes: %w", err)
 	}
-	// Use the existing, tested native path translator. This mutates only the
-	// caller's cloned FPM, and enforces missing-path and hop constraints.
+	// Reuse the common native stream configuration mapper.
+	// Only the caller's cloned FPM is modified.
 	if err := applyStreamConfigurationUpdates(model, serializedRoutes); err != nil {
 		return err
 	}

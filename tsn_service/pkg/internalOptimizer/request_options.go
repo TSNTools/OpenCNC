@@ -20,8 +20,8 @@ func buildRequestOptions() (requestadapter.RequestOptions, error) {
 	selection := requestadapter.MechanismSelection{
 		Name: mechanism,
 	}
-	// Supervisor-recommended constant for CBS blocking analysis.
-	// 1542 bytes includes Ethernet headers.
+	// Assumed maximum Best Effort frame size for CBS blocking analysis.
+	// Includes Ethernet framing overhead; not a measured network parameter.
 	if mechanism == "CBS" {
 		selection.Constraints = map[string]any{
 			"maxBestEffortFrameSizeBytes": defaultMaxBestEffortFrameSizeBytes,

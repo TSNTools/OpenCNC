@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// withDefaultPCPQueueMappings supplies a request-only default where the
+// fillMissingPCPToQueueMappings supplies a request-only default where the
 // ForwardingPlaneModel has no PCP-to-queue mapping for a configured port.
 //
 // TEMPORARY CNC POLICY — Hamza, 15 November 2026: The PCP-to-queue mapping

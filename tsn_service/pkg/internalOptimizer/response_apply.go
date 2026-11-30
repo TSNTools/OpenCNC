@@ -1,11 +1,5 @@
-// Phase 1 response projection: CBS queue updates and validated generated
-// stream paths. Unrelated configuration, topology and metadata are preserved.
-
-// In the future, if TAS is supported, we extend the same translator to understand:
-
-// nodeId → portId → GCL schedule
-
-// We do not need a separate tas_merge.go merely because the optimizer is TAS. The translator should depend on the requested configuration changes, not the optimizer's name.
+// Applies validated optimizer configuration changes to a
+// copy of the preserved native forwarding-plane model.
 package internalOptimizer
 
 import (
@@ -34,7 +28,6 @@ import (
 //
 // Performs only native mapping and defensive safety checks.
 // Shared contract validation must be completed beforehand.
-// Coordinate FPM updates
 func applyValidatedOptimizerResponse(
 	validated *validatedOptimizationResult,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
@@ -89,9 +82,8 @@ func applyValidatedOptimizerResponse(
 		}
 	}
 
-	// Shared validation precedes native application. Parse the supported
-	// stream projection defensively as well: never
-	// silently ignore an unsupported stream field or overwrite an old route.
+	// Apply validated stream configuration changes.
+	// Reject unsupported fields to prevent silent data loss.
 	if additionJSON, hasAdditions := changes["streamAdditions"]; hasAdditions {
 		if err := applyStagedStreamAdditions(clone, additionJSON); err != nil {
 			return nil, fmt.Errorf("apply staged stream additions: %w", err)
@@ -108,7 +100,7 @@ func applyValidatedOptimizerResponse(
 		if proto.Equal(clone, validated.Original) {
 			return nil, fmt.Errorf("response update did not change the preserved forwarding-plane model")
 		}
-		return clone, nil // Validated path-only response.
+		return clone, nil // Validated stream only response.
 	}
 	if bytes.Equal(bytes.TrimSpace(configJSON), []byte("null")) {
 		return nil, fmt.Errorf("configuration change must be an object")
@@ -134,11 +126,11 @@ func applyValidatedOptimizerResponse(
 		if proto.Equal(clone, validated.Original) {
 			return nil, fmt.Errorf("response update did not change the preserved forwarding-plane model")
 		}
-		return clone, nil // Explicit empty CBS section plus validated routes.
+		return clone, nil // Empty topology update with validated stream changes.
 	}
 
-	// A path-only response does not require a preexisting topology configuration.
-	// Preserve the previous fail-closed behavior for CBS queue changes here.
+	// Stream-only updates do not require topology configuration.
+	// Native port updates require preserved topology configuration.
 	if clone.Configuration == nil {
 		return nil, fmt.Errorf("CBS queue updates require preserved topology configuration")
 	}
@@ -309,9 +301,9 @@ type responseCBSRecordDelta struct {
 	Description       *string `json:"description"`
 }
 
-// The JSON representations below deliberately expose only the v1.0.0 CBS
-// route delta: composite identity plus a complete nonempty path replacement.
-// A pointer for uniqueId/hopNumber distinguishes missing fields from zero.
+// Native stream configuration updates support paths,
+// transmission offsets and queue assignments.
+// Pointers distinguish omitted numeric fields from explicit zero values.
 type nativeRouteID struct {
 	MacAddress string  `json:"macAddress"`
 	UniqueID   *uint32 `json:"uniqueId"`
@@ -607,9 +599,8 @@ func decodeResponseGCL(raw json.RawMessage) (*qbv.GateControlList, error) {
 	return &gcl, nil
 }
 
-// GCL replacement and metadata preservation
-// optional metadata that is not explicitly updated.
-// The existing GCL belongs to the cloned forwarding-plane model.
+// mergeResponseGCL replaces the schedule while preserving omitted
+// optional metadata on the cloned forwarding-plane model.
 func mergeResponseGCL(
 	existing *qbv.GateControlList,
 	raw json.RawMessage,

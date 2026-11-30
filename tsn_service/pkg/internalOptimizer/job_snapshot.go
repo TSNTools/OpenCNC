@@ -9,9 +9,6 @@ import (
 	"strings"
 )
 
-// Consolidated from job_snapshot.go
-// links a Manager jobId to the saved snapshotr
-
 const jobSnapshotPrefix = "optimizations.jobs."
 
 func jobSnapshotKey(jobID string) (string, error) {
@@ -56,7 +53,6 @@ func loadSnapshotForJob(
 	return loadOptimizationSnapshot(string(data))
 }
 
-// Consolidated from job_request.go
 // jobRequestKey keeps the original, submitted OptimizerRequest JSON alongside
 // the existing job-ID -> native ForwardingPlaneModel snapshot link.
 // The request must be saved as sent; rebuilding it after completion can change
@@ -69,8 +65,8 @@ func jobRequestKey(jobID string) (string, error) {
 	return key + ".request", nil
 }
 
-// saveJobRequest stores the exact v1.4 JSON bytes already validated by
-// buildOaaSRequestWithDeviceModels. It never logs request contents.
+// saveJobRequest stores the exact validated v1.4 request
+// submitted to the Manager. It never logs request contents.
 func saveJobRequest(jobID string, requestJSON []byte) error {
 	key, err := jobRequestKey(jobID)
 	if err != nil {

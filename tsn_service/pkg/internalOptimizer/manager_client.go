@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-// Consolidated from manager_client.go
-// This helper only submits a job. It does not treat 202 Accepted as optimization success.
-// will handle job completion separately.
+// submitOaaSRequest submits an optimization job.
+// HTTP 202 indicates acceptance, not successful optimization.
+// Job completion is handled separately.
 func submitOaaSRequest(ctx context.Context, requestJSON []byte) ([]byte, error) {
 	url := os.Getenv("OAAS_MANAGER_JOBS_URL")
 	if url == "" {

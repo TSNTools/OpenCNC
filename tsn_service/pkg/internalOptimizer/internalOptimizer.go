@@ -107,7 +107,7 @@ func StartOptimization(
 		if err != nil {
 			return nil, fmt.Errorf("OaaS optimization: %w", err)
 		}
-		// saving json in oaas-captures/
+		// Optionally capture the updated FPM returned by StartOptimization.
 		if captureDir != "" {
 			marshal := protojson.MarshalOptions{Indent: "  "}
 			data, captureErr := marshal.Marshal(updated)

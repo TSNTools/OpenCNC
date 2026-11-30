@@ -10,7 +10,7 @@ import (
 	"fmt"
 )
 
-// temporary for tests passing
+// Convenience wrapper for request construction without device models.
 func buildOaaSRequest(
 	task *optimizer.OptimizationTask,
 	fpm *forwarding_plane.ForwardingPlaneModel,
@@ -84,7 +84,6 @@ func setAddStreamChanges(
 
 	// The ADD_STREAM scope identifies newly submitted streams.
 	// Mark them "add"; mark other FPM streams "none".
-	// This is OaaS reconfiguration metadata, not a Zhao CBS requirement.
 	scope := task.GetScope()
 	if scope == nil || len(scope.GetStreamIds()) == 0 {
 		return fmt.Errorf("ADD_STREAM requires scope.streamIds")

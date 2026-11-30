@@ -13,22 +13,10 @@ import (
 	optimizationcontract "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 )
 
-// NOTE: The original ForwardingPlaneModel must be preserved by the caller
-// before submitting the request.
-// This function performs local consistency checks.
-// CNC performs shared JSON Schema and device validation.
-// The OaaS Manager performs its own semantic validation.
-// // Network feasibility is checked separately.
-
-// assembles entire request contract JSON
-// optimization_task.go ────┐
-//                          │
-// forwarding_plane.go ─────┤
-//                          ├── optimizer_request.go
-// RequestOptions ──────────┤          ↓
-//                          │    Complete JSON v1.4
-// schema information ──────┘
-
+// BuildOptimizerRequest converts native CNC data into the
+// standardized OptimizerRequest JSON v1.4.
+// Shared contract validation is performed separately.
+// The caller preserves the original native FPM before submission.
 func BuildOptimizerRequest(
 	task *optimizationcontract.OptimizationTask,
 	model *forwardingplane.ForwardingPlaneModel,
@@ -151,8 +139,8 @@ func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOpt
 		return errors.New("forwardingPlane.streams is missing")
 	}
 
-	// Check option keys before applying defaults, so unknown stream IDs produce
-	// their own actionable error instead of an unrelated missing-path error.
+	// Reject options referencing unknown stream IDs
+	// to prevent silently ignoring supplied options.
 	known := make(map[string]bool, len(streams))
 	for _, raw := range streams {
 		stream, ok := raw.(map[string]any)
@@ -181,7 +169,9 @@ func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOpt
 		key := definition["id"].(string)
 		options := controls[key] // Zero value means no explicit options were supplied.
 
-		// Temporary CNC defaults from Hamza , because policing service is not currently available. Explicit values take precedence, independently for each of the three decisions.
+		// Temporary CNC decision defaults while policing information
+		// is unavailable. Explicit values take precedence.
+		// The revised routing default is pending team confirmation.
 		routing, scheduling, placement := options.Routing, options.Scheduling, options.Placement
 		if routing == "" {
 			routing = "optimize"
