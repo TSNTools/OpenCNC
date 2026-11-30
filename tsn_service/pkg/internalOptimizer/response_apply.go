@@ -98,7 +98,7 @@ func applyValidatedOptimizerResponse(
 		}
 	}
 	if routeJSON, hasRoutes := changes["streams"]; hasRoutes {
-		if err := applyGeneratedStreamPaths(clone, routeJSON); err != nil {
+		if err := applyStreamConfigurationUpdates(clone, routeJSON); err != nil {
 			return nil, fmt.Errorf("apply generated stream paths: %w", err)
 		}
 	}
@@ -335,7 +335,7 @@ type nativeStreamKey struct {
 	UniqueID   uint32
 }
 
-func applyGeneratedStreamPaths(model *forwardingplane.ForwardingPlaneModel, raw json.RawMessage) error {
+func applyStreamConfigurationUpdates(model *forwardingplane.ForwardingPlaneModel, raw json.RawMessage) error {
 	var updates []nativeRouteUpdate
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()

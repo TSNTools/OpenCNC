@@ -213,7 +213,7 @@ func applyStagedStreamAdditions(
 	}
 	// Use the existing, tested native path translator. This mutates only the
 	// caller's cloned FPM, and enforces missing-path and hop constraints.
-	if err := applyGeneratedStreamPaths(model, serializedRoutes); err != nil {
+	if err := applyStreamConfigurationUpdates(model, serializedRoutes); err != nil {
 		return err
 	}
 	for key, pcp := range pcpValues {
