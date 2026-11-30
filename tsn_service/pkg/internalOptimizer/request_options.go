@@ -8,6 +8,8 @@ import (
 	"OpenCNC/tsn_service/pkg/internalOptimizer/requestadapter"
 )
 
+const defaultMaxBestEffortFrameSizeBytes = 1542
+
 func buildRequestOptions() (requestadapter.RequestOptions, error) {
 	mechanism := strings.TrimSpace(os.Getenv("OAAS_MECHANISM"))
 
@@ -15,12 +17,20 @@ func buildRequestOptions() (requestadapter.RequestOptions, error) {
 		return requestadapter.RequestOptions{},
 			fmt.Errorf("OAAS_MECHANISM is required")
 	}
+	selection := requestadapter.MechanismSelection{
+		Name: mechanism,
+	}
+	// Supervisor-recommended constant for CBS blocking analysis.
+	// 1542 bytes includes Ethernet headers.
+	if mechanism == "CBS" {
+		selection.Constraints = map[string]any{
+			"maxBestEffortFrameSizeBytes": defaultMaxBestEffortFrameSizeBytes,
+		}
+	}
 
 	return requestadapter.RequestOptions{
 		Mechanisms: []requestadapter.MechanismSelection{
-			{
-				Name: mechanism,
-			},
+			selection,
 		},
 	}, nil
 }

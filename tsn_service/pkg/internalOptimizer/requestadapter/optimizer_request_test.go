@@ -192,7 +192,7 @@ func p2Decisions(t *testing.T, forwarding map[string]any) map[string]any {
 
 func TestP2DefaultsForExistingRoute(t *testing.T) {
 	forwarding := p2Forwarding("02:00:00:00:00:01/1", true)
-	if err := applyStreamOptions(forwarding, nil, "configuration"); err != nil {
+	if err := applyStreamOptions(forwarding, nil); err != nil {
 		t.Fatal(err)
 	}
 	decisions := p2Decisions(t, forwarding)
@@ -204,7 +204,7 @@ func TestP2DefaultsForExistingRoute(t *testing.T) {
 func TestP2AllowsDefaultOptimizeWithoutRoute(t *testing.T) {
 	forwarding := p2Forwarding("02:00:00:00:00:01/1", false)
 
-	if err := applyStreamOptions(forwarding, nil, "configuration"); err != nil {
+	if err := applyStreamOptions(forwarding, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,7 +220,7 @@ func TestP2ExplicitRoutingOverrideAndPartialDefaults(t *testing.T) {
 	forwarding := p2Forwarding(id, false)
 	if err := applyStreamOptions(forwarding, map[string]StreamOptions{
 		id: {Routing: "optimize", Scheduling: "preserve"},
-	}, "configuration"); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	decisions := p2Decisions(t, forwarding)
@@ -236,7 +236,7 @@ func TestP2UsesDefaultForAllStreams(t *testing.T) {
 		map[string]any{"definition": map[string]any{"id": id2}, "configuration": map[string]any{}})
 	if err := applyStreamOptions(forwarding, map[string]StreamOptions{
 		id2: {Routing: "optimize"},
-	}, "configuration"); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	first := p2Decisions(t, forwarding)
@@ -250,7 +250,7 @@ func TestP2UnknownStreamOptionRejectedBeforeMissingPath(t *testing.T) {
 	forwarding := p2Forwarding("02:00:00:00:00:01/1", false)
 	err := applyStreamOptions(forwarding, map[string]StreamOptions{
 		"unknown": {Routing: "optimize"},
-	}, "configuration")
+	})
 	if err == nil || !strings.Contains(err.Error(), "unknown derived stream ID") {
 		t.Fatalf("expected unknown stream ID rejection, got %v", err)
 	}
@@ -345,7 +345,6 @@ func TestB6MixedPerStreamDecisions(t *testing.T) {
 				Scheduling: "fixed",
 			},
 		},
-		"configuration",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +382,6 @@ func TestB6ReconfigurationDecisions(t *testing.T) {
 				Change:     "modify",
 			},
 		},
-		"reconfiguration",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -434,23 +432,31 @@ func TestB4ZeroChangeLimitsPreserved(t *testing.T) {
 }
 
 func TestP2RejectsExplicitFixedOrPreserveWithoutRoute(t *testing.T) {
-	id := "02:00:00:00:00:01/1"
+	key := StreamKey("02:00:00:00:00:01", 1)
 
 	for _, routing := range []string{"fixed", "preserve"} {
 		t.Run(routing, func(t *testing.T) {
-			forwarding := p2Forwarding(id, false)
+			model := parseForwardingPlane(t, testForwardingPlane)
 
-			err := applyStreamOptions(
-				forwarding,
-				map[string]StreamOptions{
-					id: {Routing: routing},
+			_, err := BuildOptimizerRequest(
+				&optimizationcontract.OptimizationTask{
+					TaskId: "missing-route",
+					Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
 				},
-				"configuration",
+				model,
+				loadV13Schema(t),
+				RequestOptions{
+					Mechanisms: []MechanismSelection{{Name: "TAS"}},
+					Streams: map[string]StreamOptions{
+						key: {Routing: routing},
+					},
+				},
 			)
 
-			if err == nil ||
-				!strings.Contains(err.Error(), "routing requires existing path") {
-				t.Fatalf("expected missing path error, got %v", err)
+			if err == nil || !strings.Contains(
+				err.Error(), "Contract v1.4 validation failed",
+			) {
+				t.Fatalf("expected shared validation error, got %v", err)
 			}
 		})
 	}

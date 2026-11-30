@@ -44,9 +44,6 @@ func BuildOptimizerRequest(
 	if err != nil {
 		return nil, err
 	}
-	if operation == "reconfiguration" && task.GetChangePolicy() == nil {
-		return nil, errors.New("reconfiguration requires changePolicy")
-	}
 
 	taskJSON, err := ExtractOptimizationTask(task)
 	if err != nil {
@@ -72,19 +69,12 @@ func BuildOptimizerRequest(
 		}
 	}
 	normalizeTaskScopeStreamIDs(taskJSON, model)
-	if operation == "reconfiguration" {
-		if _, ok := forwarding["configuration"].(map[string]any); !ok {
-			return nil, errors.New("reconfiguration requires current forwardingPlane.configuration")
-		}
-	}
-	if err := applyStreamOptions(forwarding, options.Streams, operation); err != nil {
+
+	if err := applyStreamOptions(forwarding, options.Streams); err != nil {
 		return nil, err
 	}
 	if err := applyEthernetOverhead(forwarding, options.Streams); err != nil {
 		return nil, err
-	}
-	if usesApplicationEndpoints(options.Streams) && len(options.Applications) == 0 {
-		return nil, errors.New("application placement requires applications definitions")
 	}
 
 	caps, err := mergeCapabilities(ExtractPortCapabilities(model), options.AdditionalCapabilities)
@@ -160,7 +150,7 @@ func operationFromIntent(intent optimizationcontract.Intent) (string, error) {
 // Default routing is optimize because CNC may not provide
 // paths for newly added streams.
 // This revised default is pending team confirmation.
-func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOptions, operation string) error {
+func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOptions) error {
 	streams, ok := forwarding["streams"].([]any)
 	if !ok {
 		return errors.New("forwardingPlane.streams is missing")
@@ -211,37 +201,11 @@ func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOpt
 		decisions := map[string]any{
 			"routing": routing, "scheduling": scheduling, "placement": placement,
 		}
-		for field, rawValue := range decisions {
-			value := rawValue.(string)
-			if value != "fixed" && value != "optimize" && value != "preserve" {
-				return fmt.Errorf("stream %s: unsupported %s decision %q", key, field, value)
-			}
-		}
 
-		if routing == "fixed" || routing == "preserve" {
-			config, _ := stream["configuration"].(map[string]any)
-
-			if config == nil ||
-				(lenArray(config["path"]) == 0 &&
-					lenArray(config["listenerPaths"]) == 0) {
-				return fmt.Errorf(
-					"stream %s: %s routing requires existing path",
-					key, routing,
-				)
-			}
-		}
 		stream["decisionVariables"] = decisions
 
 		if options.Change != "" {
-			if operation != "reconfiguration" {
-				return fmt.Errorf("stream %s: change is allowed only for reconfiguration", key)
-			}
-			switch options.Change {
-			case "none", "add", "modify", "remove":
-				stream["change"] = options.Change
-			default:
-				return fmt.Errorf("stream %s: unsupported change %q", key, options.Change)
-			}
+			stream["change"] = options.Change
 		}
 		if options.TalkerApplicationID != "" || len(options.ListenerApplicationIDs) > 0 || placement == "optimize" {
 			if options.TalkerApplicationID == "" || len(options.ListenerApplicationIDs) == 0 {
@@ -306,15 +270,6 @@ func applyEthernetOverhead(forwarding map[string]any, controls map[string]Stream
 		}
 	}
 	return nil
-}
-
-func usesApplicationEndpoints(controls map[string]StreamOptions) bool {
-	for _, stream := range controls {
-		if stream.Placement == "optimize" || stream.TalkerApplicationID != "" || len(stream.ListenerApplicationIDs) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func lenArray(value any) int {
