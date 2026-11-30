@@ -212,11 +212,35 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
 
-	validated, err := waitAndValidateOptimizationResult(context.Background(), "job-mock-1")
+	timings := &oaasTimingRecorder{}
+
+	validated, err := waitAndValidateOptimizationResultWithTimings(
+		context.Background(), "job-mock-1", timings,
+	)
 	if err != nil {
 		t.Fatalf("mock retrieval + validation failed: %v", err)
 	}
 	if validated == nil || validated.Validation == nil || validated.Validation.Applicable {
 		t.Fatalf("expected validated no-op result, got %+v", validated)
+	}
+	expectedMetrics := []string{
+		"oaas_wait_ms",
+		"oaas_result_retrieve_ms",
+		"oaas_result_parse_ms",
+		"oaas_response_context_ms",
+		"oaas_response_validation_ms",
+	}
+
+	if len(timings.samples) != len(expectedMetrics) {
+		t.Fatalf("expected %d timing samples, got %d",
+			len(expectedMetrics), len(timings.samples))
+	}
+
+	for i, name := range expectedMetrics {
+		sample := timings.samples[i]
+
+		if sample.name != name || sample.status != "success" {
+			t.Fatalf("unexpected timing sample: %+v", sample)
+		}
 	}
 }
