@@ -10,6 +10,7 @@ import (
 	"OpenCNC/common/observability"
 	"OpenCNC/common/structures/devicemodelregistry"
 	"OpenCNC/common/structures/uni"
+	"OpenCNC/tsn_service/pkg/internalOptimizer/requestadapter"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	optimizer "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 )
@@ -48,6 +49,10 @@ func submitOptimizationJobWithTimings(
 	timings.record("oaas_request_build_ms", started, err == nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("request conversion: %w", err)
+	}
+
+	if err := requestadapter.ValidateOptimizerRequest(requestJSON); err != nil {
+		return nil, "", fmt.Errorf("request validation: %w", err)
 	}
 
 	// Preserve the native FPM before submission; it is never reconstructed.

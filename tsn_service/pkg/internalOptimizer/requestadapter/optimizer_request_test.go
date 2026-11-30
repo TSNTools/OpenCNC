@@ -86,7 +86,7 @@ func TestBuildOptimizerRequestV13(t *testing.T) {
 func TestBuildRequestRejectsMissingMechanisms(t *testing.T) {
 	model := parseForwardingPlane(t, testForwardingPlane)
 
-	_, err := BuildOptimizerRequest(
+	requestJSON, err := BuildOptimizerRequest(
 		&optimizationcontract.OptimizationTask{
 			TaskId: "task-1",
 			Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
@@ -102,17 +102,27 @@ func TestBuildRequestRejectsMissingMechanisms(t *testing.T) {
 		},
 	)
 
+	if err != nil {
+		t.Fatalf("request construction failed: %v", err)
+	}
+	err = ValidateOptimizerRequest(requestJSON)
+
 	if err == nil || !strings.Contains(err.Error(), "mechanism") {
 		t.Fatalf("expected missing mechanism error, got %v", err)
 	}
 }
 func TestBuildRequestRequiresChangePolicy(t *testing.T) {
 	model := parseForwardingPlane(t, testForwardingPlane)
-	_, err := BuildOptimizerRequest(&optimizationcontract.OptimizationTask{
+	requestJSON, err := BuildOptimizerRequest(&optimizationcontract.OptimizationTask{
 		TaskId: "task-2", Intent: optimizationcontract.Intent_ADD_STREAM,
 	}, model, loadV13Schema(t), RequestOptions{
 		Mechanisms: []MechanismSelection{{Name: "TAS"}},
 	})
+	if err != nil {
+		t.Fatalf("request construction failed: %v", err)
+	}
+	err = ValidateOptimizerRequest(requestJSON)
+
 	if err == nil || !strings.Contains(err.Error(), "changePolicy") {
 		t.Fatalf("expected missing changePolicy error, got %v", err)
 	}
@@ -121,7 +131,7 @@ func TestBuildRequestRequiresChangePolicy(t *testing.T) {
 func TestBuildRequestRequiresFRERPolicy(t *testing.T) {
 	model := parseForwardingPlane(t, testForwardingPlane)
 
-	_, err := BuildOptimizerRequest(
+	requestJSON, err := BuildOptimizerRequest(
 		&optimizationcontract.OptimizationTask{
 			TaskId: "task-3",
 			Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
@@ -137,6 +147,11 @@ func TestBuildRequestRequiresFRERPolicy(t *testing.T) {
 			},
 		},
 	)
+
+	if err != nil {
+		t.Fatalf("request construction failed: %v", err)
+	}
+	err = ValidateOptimizerRequest(requestJSON)
 
 	if err == nil || !strings.Contains(err.Error(), "reliability") {
 		t.Fatalf("expected missing reliability error, got %v", err)
@@ -158,7 +173,7 @@ func TestBuildRequestRejectsUnknownStreamOption(t *testing.T) {
 func TestBuildRequestRejectsPlacementWithoutApplications(t *testing.T) {
 	model := parseForwardingPlane(t, testForwardingPlane)
 	key := StreamKey("02:00:00:00:00:01", 1)
-	_, err := BuildOptimizerRequest(&optimizationcontract.OptimizationTask{
+	requestJSON, err := BuildOptimizerRequest(&optimizationcontract.OptimizationTask{
 		TaskId: "task-6", Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
 	}, model, loadV13Schema(t), RequestOptions{
 		Mechanisms: []MechanismSelection{{Name: "TAS"}},
@@ -166,6 +181,11 @@ func TestBuildRequestRejectsPlacementWithoutApplications(t *testing.T) {
 			key: {Routing: "optimize", Scheduling: "optimize", Placement: "optimize", TalkerApplicationID: "camera1", ListenerApplicationIDs: []string{"controller1"}},
 		},
 	})
+	if err != nil {
+		t.Fatalf("request construction failed: %v", err)
+	}
+	err = ValidateOptimizerRequest(requestJSON)
+
 	if err == nil || !strings.Contains(err.Error(), "applications") {
 		t.Fatalf("expected missing applications error, got %v", err)
 	}
@@ -438,7 +458,7 @@ func TestP2RejectsExplicitFixedOrPreserveWithoutRoute(t *testing.T) {
 		t.Run(routing, func(t *testing.T) {
 			model := parseForwardingPlane(t, testForwardingPlane)
 
-			_, err := BuildOptimizerRequest(
+			requestJSON, err := BuildOptimizerRequest(
 				&optimizationcontract.OptimizationTask{
 					TaskId: "missing-route",
 					Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
@@ -452,6 +472,11 @@ func TestP2RejectsExplicitFixedOrPreserveWithoutRoute(t *testing.T) {
 					},
 				},
 			)
+
+			if err != nil {
+				t.Fatalf("request construction failed: %v", err)
+			}
+			err = ValidateOptimizerRequest(requestJSON)
 
 			if err == nil || !strings.Contains(
 				err.Error(), "Contract v1.4 validation failed",
@@ -532,7 +557,7 @@ func TestSharedTaskValidation(t *testing.T) {
 
 			tc.modify(task)
 
-			_, err := BuildOptimizerRequest(
+			requestJSON, err := BuildOptimizerRequest(
 				task,
 				model,
 				loadV13Schema(t),
@@ -542,6 +567,11 @@ func TestSharedTaskValidation(t *testing.T) {
 					},
 				},
 			)
+
+			if err != nil {
+				t.Fatalf("request construction failed: %v", err)
+			}
+			err = ValidateOptimizerRequest(requestJSON)
 
 			if err == nil ||
 				!strings.Contains(err.Error(), "Contract v1.4 validation failed") ||
