@@ -461,3 +461,94 @@ func TestP2RejectsExplicitFixedOrPreserveWithoutRoute(t *testing.T) {
 		})
 	}
 }
+
+// Verify that all five invalid inputs are rejected by the shared validator, rather than by the extraction function.
+func TestSharedTaskValidation(t *testing.T) {
+	tests := []struct {
+		name   string
+		modify func(*optimizationcontract.OptimizationTask)
+		field  string
+	}{
+		{
+			name: "InvalidMetric",
+			modify: func(task *optimizationcontract.OptimizationTask) {
+				task.Objectives[0].Metric =
+					optimizationcontract.Metric_METRIC_UNSPECIFIED
+			},
+			field: "metric",
+		},
+		{
+			name: "NegativePriority",
+			modify: func(task *optimizationcontract.OptimizationTask) {
+				task.Objectives[0].Priority = -1
+			},
+			field: "priority",
+		},
+		{
+			name: "NegativeWeight",
+			modify: func(task *optimizationcontract.OptimizationTask) {
+				task.Objectives[0].Weight = -1
+			},
+			field: "weight",
+		},
+		{
+			name: "InvalidConstraintType",
+			modify: func(task *optimizationcontract.OptimizationTask) {
+				task.Constraints[0].Type.Id =
+					optimizationcontract.TypeId_TYPE_UNSPECIFIED
+			},
+			field: "type",
+		},
+		{
+			name: "MissingTaskID",
+			modify: func(task *optimizationcontract.OptimizationTask) {
+				task.TaskId = ""
+			},
+			field: "taskId",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			model := parseForwardingPlane(t, testForwardingPlane)
+
+			task := &optimizationcontract.OptimizationTask{
+				TaskId: "validation-test",
+				Intent: optimizationcontract.Intent_INITIAL_CONFIGURATION,
+				Objectives: []*optimizationcontract.Objective{
+					{
+						Metric: optimizationcontract.Metric_MINIMIZE_LATENCY,
+					},
+				},
+				Constraints: []*optimizationcontract.Constraint{
+					{
+						Type: &optimizationcontract.Type{
+							Id: optimizationcontract.TypeId_MAX_JITTER,
+						},
+						Value: 1000,
+					},
+				},
+			}
+
+			tc.modify(task)
+
+			_, err := BuildOptimizerRequest(
+				task,
+				model,
+				loadV13Schema(t),
+				RequestOptions{
+					Mechanisms: []MechanismSelection{
+						{Name: "CBS"},
+					},
+				},
+			)
+
+			if err == nil ||
+				!strings.Contains(err.Error(), "Contract v1.4 validation failed") ||
+				!strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("expected shared validation error for %s, got %v",
+					tc.field, err)
+			}
+		})
+	}
+}
