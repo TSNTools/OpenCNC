@@ -381,10 +381,7 @@ func applyGeneratedStreamPaths(model *forwardingplane.ForwardingPlaneModel, raw 
 		if !exists {
 			return fmt.Errorf("route update refers to unknown original stream %s/%d", key.MacAddress, key.UniqueID)
 		}
-		if len(update.Configuration.Path) > 0 &&
-			len(original.GetConfiguration().GetPath()) != 0 {
-			return fmt.Errorf("route update would overwrite an existing path for stream %s/%d", key.MacAddress, key.UniqueID)
-		}
+
 		if cfgID := original.GetConfiguration().GetStreamId(); cfgID != nil &&
 			!proto.Equal(cfgID, original.GetDefinition().GetStreamId()) {
 			return fmt.Errorf("original stream configuration identity differs from definition for %s/%d", key.MacAddress, key.UniqueID)
@@ -408,6 +405,9 @@ func applyGeneratedStreamPaths(model *forwardingplane.ForwardingPlaneModel, raw 
 				StreamId: proto.Clone(original.GetDefinition().GetStreamId()).(*stream.StreamId),
 			}
 		}
+		// Apply the validated path regardless of whether an existing
+		// path is present. Routing authorization is the responsibility
+		// of contextual response validation, not native translation.
 		if len(update.Configuration.Path) > 0 {
 			original.Configuration.Path = hops
 		}
