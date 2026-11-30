@@ -210,9 +210,7 @@ func TestApplyValidatedOptimizerResponseRejectsInvalidGeneratedPathWithoutMutati
 		{"unsupported route config field", func(result map[string]any) {
 			nativeStreamChanges(result)[0].(map[string]any)["configuration"].(map[string]any)["pcp"] = 2
 		}, nil, "unknown field"},
-		{"route already exists", nil, func(original *forwardingplane.ForwardingPlaneModel) {
-			original.Streams[0].Configuration.Path = []*streamconfig.StreamHop{{BridgeId: "SW1", IngressPortId: "P1", EgressPortId: "P4"}}
-		}, "overwrite an existing path"},
+
 		{"configuration stream identity mismatch", nil, func(original *forwardingplane.ForwardingPlaneModel) {
 			original.Streams[0].Configuration.StreamId.UniqueId = 99
 		}, "configuration identity differs"},

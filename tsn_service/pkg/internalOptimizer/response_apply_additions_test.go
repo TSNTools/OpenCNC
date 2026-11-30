@@ -174,9 +174,6 @@ func TestApplyStagedAdditionsRejectsInvalidWithoutMutation(t *testing.T) {
 		{"duplicate original identity", func(_ map[string]any, fpm *forwardingplane.ForwardingPlaneModel) {
 			fpm.Streams = append(fpm.Streams, proto.Clone(fpm.Streams[0]).(*forwardingplane.StreamModel))
 		}, "duplicate staged original"},
-		{"existing route overwritten", func(_ map[string]any, fpm *forwardingplane.ForwardingPlaneModel) {
-			fpm.Streams[0].Configuration.Path = []*streamconfig.StreamHop{{HopNumber: 0, BridgeId: "SW1", IngressPortId: "P1", EgressPortId: "P4"}}
-		}, "overwrite an existing path"},
 		{"conflicting original PCP", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			stagedAdditionConfig(r, 0)["pcp"] = 6
 		}, "conflicts with preserved PCP"},
@@ -262,5 +259,44 @@ func TestApplyStagedAdditionsWithTransmissionOffsets(t *testing.T) {
 
 	if !proto.Equal(original, before) {
 		t.Fatal("original FPM was modified")
+	}
+}
+
+// This tests both situations:
+// - P4 → P4: existing path remains unchanged.
+// - P5 → P4: existing path is replaced.
+func TestApplyStagedAdditionsWithExistingPaths(t *testing.T) {
+	for _, existingPort := range []string{"P4", "P5"} {
+		t.Run(existingPort, func(t *testing.T) {
+			original := stagedTwoStreamOriginal()
+
+			original.Streams[0].Configuration.Path =
+				[]*streamconfig.StreamHop{{
+					HopNumber:     0,
+					BridgeId:      "SW1",
+					IngressPortId: "P1",
+					EgressPortId:  existingPort,
+				}}
+
+			before := proto.Clone(original)
+			result := stagedTwoStreamResponse()
+
+			got, err := applyValidatedOptimizerResponse(
+				validatedFixture(original, true,
+					marshalStagedResponse(t, result)),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			path := got.Streams[0].Configuration.GetPath()
+			if len(path) != 1 || path[0].GetEgressPortId() != "P4" {
+				t.Fatal("returned path was not applied correctly")
+			}
+
+			if !proto.Equal(original, before) {
+				t.Fatal("original FPM was modified")
+			}
+		})
 	}
 }

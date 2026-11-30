@@ -13,6 +13,8 @@ import (
 
 	"OpenCNC/common/structures/qbv"
 
+	"OpenCNC/common/structures/topology"
+
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -403,5 +405,148 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
 	if !proto.Equal(original, before) ||
 		!proto.Equal(validated.Original, before) {
 		t.Fatal("preserved original model was modified")
+	}
+}
+
+func TestBoundaryRouteReplacementAuthorization(t *testing.T) {
+	useFakeSnapshotStore(t)
+	_, original := originalRequestAndSnapshotForResponseTest(t)
+
+	// Create a valid alternative link between SW1 and SW2.
+	sw1 := original.Topology.Nodes[1]
+	sw2 := original.Topology.Nodes[2]
+
+	out := proto.Clone(sw1.Ports[1]).(*topology.Port)
+	out.Id = "s1-alt"
+	sw1.Ports = append(sw1.Ports, out)
+
+	in := proto.Clone(sw2.Ports[0]).(*topology.Port)
+	in.Id = "s2-alt"
+	sw2.Ports = append(sw2.Ports, in)
+
+	link := proto.Clone(original.Topology.Links[1]).(*topology.Link)
+	link.Id = "L2-alt"
+	link.SourcePort = "s1-alt"
+	link.DestinationPort = "s2-alt"
+	original.Topology.Links = append(original.Topology.Links, link)
+
+	// Isolate routing from existing queue assignments.
+	original.Streams[0].Configuration.QueueAssignments = nil
+
+	path := []map[string]any{
+		{
+			"hopNumber":     0,
+			"bridgeId":      "SW1",
+			"ingressPortId": "s1-in",
+			"egressPortId":  "s1-alt",
+		},
+		{
+			"hopNumber":     1,
+			"bridgeId":      "SW2",
+			"ingressPortId": "s2-alt",
+			"egressPortId":  "s2-out",
+		},
+	}
+
+	data, err := os.ReadFile("testdata/realistic_cnc_request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var fixture struct {
+		OptimizationTask json.RawMessage `json:"optimizationTask"`
+	}
+
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	var task optimizationcontract.OptimizationTask
+	if err := protojson.Unmarshal(fixture.OptimizationTask, &task); err != nil {
+		t.Fatal(err)
+	}
+
+	before := proto.Clone(original)
+
+	for _, routing := range []string{"fixed", "optimize"} {
+		t.Run(routing, func(t *testing.T) {
+			controls := make(map[string]requestadapter.StreamOptions)
+
+			for i, item := range original.Streams {
+				id := item.Definition.GetStreamId()
+				key := requestadapter.StreamKey(
+					id.GetMacAddress(), id.GetUniqueId(),
+				)
+
+				decision := "fixed"
+				if i == 0 {
+					decision = routing
+				}
+
+				controls[key] = requestadapter.StreamOptions{
+					Routing:    decision,
+					Scheduling: "optimize",
+					Placement:  "fixed",
+				}
+			}
+
+			requestFPM, err := fillMissingPCPToQueueMappings(original)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			request, err := requestadapter.BuildOptimizerRequest(
+				&task,
+				requestFPM,
+				requestadapter.SchemaJSON(),
+				requestadapter.RequestOptions{
+					CNCQueuePriorityOrder: true,
+					Mechanisms: []requestadapter.MechanismSelection{
+						{Name: "CBS"},
+					},
+					Streams: controls,
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			jobID := "job-route-replacement-" + routing
+			saveResponseContextForTest(t, jobID, request, original)
+
+			validated, err := validateRetrievedOptimizerPayload(
+				jobID,
+				boundaryResponse(t, original, path, false),
+			)
+
+			if routing == "fixed" {
+				if err == nil || validated != nil ||
+					!strings.Contains(err.Error(), "shared optimizer response validation") {
+					t.Fatal("unauthorized route replacement must be rejected")
+				}
+				t.Logf("Expected rejection: %v", err)
+			} else {
+				if err != nil {
+					t.Fatalf("authorized route replacement rejected: %v", err)
+				}
+
+				updated, err := applyValidatedOptimizerResponse(validated)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
+				expected.Streams[0].Configuration.Path[0].EgressPortId = "s1-alt"
+				expected.Streams[0].Configuration.Path[1].IngressPortId = "s2-alt"
+
+				if !proto.Equal(updated, expected) {
+					t.Fatal("incorrect path replacement or unrelated changes")
+				}
+			}
+
+			if !proto.Equal(original, before) {
+				t.Fatal("original FPM was modified")
+			}
+		})
 	}
 }
