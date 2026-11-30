@@ -165,10 +165,32 @@ func applyStagedStreamAdditions(
 					return fmt.Errorf("stream addition %s/%d contains unsupported enabled change", key.MacAddress, key.UniqueID)
 				}
 			case "queueAssignments":
-				var queues []json.RawMessage
+				var queues []struct {
+					EgressPortID string  `json:"egressPortId"`
+					QueueID      *uint32 `json:"queueId"`
+				}
+
+				existing := staged.GetConfiguration().GetQueueAssignments()
+
 				if err := json.Unmarshal(value, &queues); err != nil ||
-					len(queues) != 0 || len(staged.GetConfiguration().GetQueueAssignments()) != 0 {
-					return fmt.Errorf("stream addition %s/%d contains unsupported queue assignment", key.MacAddress, key.UniqueID)
+					len(queues) != len(existing) {
+					return fmt.Errorf(
+						"stream addition %s/%d contains unsupported queue assignment changes",
+						key.MacAddress, key.UniqueID,
+					)
+				}
+
+				// Accept unchanged queue assignments without modifying them.
+				for i, queue := range queues {
+					if existing[i] == nil ||
+						queue.QueueID == nil ||
+						queue.EgressPortID != existing[i].GetEgressPortId() ||
+						*queue.QueueID != existing[i].GetQueueId() {
+						return fmt.Errorf(
+							"stream addition %s/%d contains unsupported queue assignment changes",
+							key.MacAddress, key.UniqueID,
+						)
+					}
 				}
 			case "streamId":
 				var configID nativeRouteID

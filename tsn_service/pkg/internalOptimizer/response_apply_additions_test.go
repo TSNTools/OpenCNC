@@ -403,3 +403,45 @@ func TestApplyCombinedGCLAndStreamUpdates(t *testing.T) {
 		t.Fatal("original FPM was modified")
 	}
 }
+
+func TestApplyStagedAdditionsPreservesQueueAssignments(t *testing.T) {
+	original := stagedTwoStreamOriginal()
+
+	original.Streams[0].Configuration.QueueAssignments =
+		[]*streamconfig.QueueAssignment{
+			{
+				EgressPortId: "P4",
+				QueueId:      5,
+			},
+		}
+
+	before := proto.Clone(original)
+	result := stagedTwoStreamResponse()
+
+	stagedAdditionConfig(result, 0)["queueAssignments"] = []any{
+		map[string]any{
+			"egressPortId": "P4",
+			"queueId":      5,
+		},
+	}
+
+	updated, err := applyValidatedOptimizerResponse(
+		validatedFixture(original, true,
+			marshalStagedResponse(t, result)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	queues := updated.Streams[0].Configuration.GetQueueAssignments()
+
+	if len(queues) != 1 ||
+		!proto.Equal(queues[0],
+			original.Streams[0].Configuration.QueueAssignments[0]) {
+		t.Fatal("existing queue assignments were not preserved")
+	}
+
+	if !proto.Equal(original, before) {
+		t.Fatal("original FPM was modified")
+	}
+}
