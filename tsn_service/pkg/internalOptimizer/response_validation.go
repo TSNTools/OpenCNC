@@ -1,4 +1,5 @@
-// The code will retrieve the stored original request and preserved ForwardingPlaneModel, verify that their network context matches, and call the shared v0.2.0 response validator.
+// Retrieves the saved request and FPM by job ID
+// and validates the optimizer response using the shared validator.
 package internalOptimizer
 
 import (
@@ -6,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"time"
 
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
@@ -23,33 +23,6 @@ type validatedOptimizationResult struct {
 	Validation      *tsncontracts.ResponseValidationReport
 }
 
-// jsonEquivalent compares JSON values (rather than raw bytes). UseNumber keeps
-// integer identities exact when checking the saved snapshot's contract view.
-func jsonEquivalent(left, right []byte) bool {
-	decode := func(data []byte) (any, error) {
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.UseNumber()
-		var value any
-		if err := decoder.Decode(&value); err != nil {
-			return nil, err
-		}
-		return value, nil
-	}
-	a, errA := decode(left)
-	b, errB := decode(right)
-	return errA == nil && errB == nil && reflect.DeepEqual(a, b)
-}
-
-// contractBaselineForJob obtains the original contract-format forwardingPlane
-// from the EXACT submitted request, not from a newly built request.
-//
-// The preserved native protobuf is checked against the request's topology,
-// configuration, and stream identities. Differences caused by OaaS-only stream
-// options (e.g. decisionVariables or traffic-framing overrides) are not used
-// to overwrite the submitted contract context.
-//
-// This verifies consistency for the fields below. It is NOT a byte-for-byte
-// equivalence proof between protobuf and the OaaS contract's entire model.
 // Extract the baseline from the exact submitted request.
 // The original FPM is associated with the request through
 // the Manager job ID. Snapshot storage is assumed trusted.
