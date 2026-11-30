@@ -105,10 +105,7 @@ func submitOptimizationJobWithTimings(
 	return receipt, snapshotID, nil
 }
 
-// executeOptimizationJob orchestrates the approved CNC integration boundary:
-// submit a valid request, retrieve the completed result, validate against the
-// preserved original, and return an updated copy of the forwarding plane.
-// It does not deploy the configuration or modify other OpenCNC services.
+// orchestrates the approved CNC integration boundary:
 func executeOptimizationJob(
 	ctx context.Context,
 	task *optimizer.OptimizationTask,
