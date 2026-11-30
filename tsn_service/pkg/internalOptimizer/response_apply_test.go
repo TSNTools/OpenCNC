@@ -431,3 +431,87 @@ func TestMergeResponseGCLPreservesMetadata(t *testing.T) {
 		t.Fatal("GCL replacement or metadata preservation failed")
 	}
 }
+
+// verifies:
+// - Explicit zero and empty values are respected.
+// - GCL entries are replaced.
+// - Unrelated FPM fields remain unchanged.
+// - The original FPM remains untouched.
+func TestApplyGCLExplicitZeroValues(t *testing.T) {
+	original := responseApplyOriginal()
+	offset := int64(100)
+
+	original.Configuration.NodeConfigs[0].PortConfigs[0].Gcl =
+		&qbv.GateControlList{
+			ScheduleId:            "existing-schedule",
+			BaseTime:              5000,
+			BaseTimeRef:           qbv.TimestampReference_UNIX_EPOCH,
+			CycleTime:             2000,
+			AdminState:            qbv.AdminState_ENABLED,
+			Description:           "existing description",
+			InterfaceTimeOffsetNs: &offset,
+		}
+
+	before := proto.Clone(original)
+
+	payload := `{
+        "status": "success",
+        "solution": {
+            "changes": {
+                "configuration": {
+                    "nodeConfigs": [{
+                        "nodeId": "SW1",
+                        "portConfigs": [{
+                            "portId": "P4",
+                            "gcl": {
+                                "scheduleId": "",
+                                "baseTime": 0,
+                                "baseTimeRef": "UNKNOWN",
+                                "adminState": "DISABLED",
+                                "description": "",
+                                "interfaceTimeOffsetNs": 0,
+                                "cycleTime": 1000,
+                                "entries": [{
+                                    "index": 0,
+                                    "timeInterval": 1000,
+                                    "gateStates": "CA=="
+                                }]
+                            }
+                        }]
+                    }]
+                }
+            }
+        }
+    }`
+
+	updated, err := applyValidatedOptimizerResponse(
+		validatedFixture(original, true, payload),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
+	zero := int64(0)
+
+	expected.Configuration.NodeConfigs[0].PortConfigs[0].Gcl =
+		&qbv.GateControlList{
+			CycleTime:             1000,
+			InterfaceTimeOffsetNs: &zero,
+			Entries: []*qbv.GateControlEntry{
+				{
+					Index:        0,
+					TimeInterval: 1000,
+					GateStates:   []byte{8},
+				},
+			},
+		}
+
+	if !proto.Equal(updated, expected) {
+		t.Fatal("explicit zero values not applied or unrelated fields changed")
+	}
+
+	if !proto.Equal(original, before) {
+		t.Fatal("original forwarding-plane model was modified")
+	}
+}
