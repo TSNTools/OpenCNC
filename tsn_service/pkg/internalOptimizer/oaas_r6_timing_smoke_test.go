@@ -58,7 +58,8 @@ func TestLiveManagerCBSTimingMetrics(t *testing.T) {
 	}
 
 	want := []string{
-		"oaas_request_build_ms", "oaas_snapshot_ms", "oaas_submission_ms",
+		"oaas_request_build_ms", "oaas_request_validation_ms",
+		"oaas_snapshot_ms", "oaas_submission_ms",
 		"oaas_ack_parse_ms", "oaas_job_bookkeeping_ms", "oaas_wait_ms",
 		"oaas_result_retrieve_ms", "oaas_result_parse_ms",
 		"oaas_response_validation_ms", "oaas_fpm_apply_ms",

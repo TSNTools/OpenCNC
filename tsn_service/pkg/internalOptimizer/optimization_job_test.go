@@ -128,3 +128,48 @@ func TestExecuteOptimizationJobRejectsFailedManagerJob(t *testing.T) {
 		t.Fatalf("failed Manager job must not yield a model: model=%v error=%v", updated, err)
 	}
 }
+
+// verifies that an invalid request is rejected before:
+// - Snapshot storage.
+// - Manager submission.
+// - Job receipt generation.
+func TestInvalidRequestNeverReachesManager(t *testing.T) {
+	useFakeSnapshotStore(t)
+
+	_, original := originalRequestAndSnapshotForResponseTest(t)
+	task := integrationFixtureTask(t)
+
+	// Introduce a contract violation.
+	task.TaskId = ""
+
+	server := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			t.Error("Invalid request reached the Manager")
+			w.WriteHeader(http.StatusBadRequest)
+		},
+	))
+	defer server.Close()
+
+	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
+
+	receipt, snapshotID, err := submitOptimizationJob(
+		context.Background(),
+		task,
+		original,
+		nil,
+	)
+
+	if err == nil || !strings.Contains(
+		err.Error(), "request validation:",
+	) {
+		t.Fatalf("expected request validation error, got %v", err)
+	}
+
+	if receipt != nil {
+		t.Fatal("invalid request produced a Manager receipt")
+	}
+
+	if snapshotID != "" {
+		t.Fatal("invalid request produced a snapshot")
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"OpenCNC/common/structures/topology_config"
+	"OpenCNC/tsn_service/pkg/internalOptimizer/requestadapter"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	optimizer "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 
@@ -190,7 +191,11 @@ func TestLiveManagerCBSInitialConfigurationCycle(t *testing.T) {
 	// REAL OpenCNC adapter + shared Go request validation.
 	requestJSON, err := buildOaaSRequestWithDeviceModels(&task, &fpm, nil)
 	if err != nil {
-		t.Fatalf("Go request adapter/validation failed: %v", err)
+		t.Fatalf("Go request construction failed: %v", err)
+	}
+
+	if err := requestadapter.ValidateOptimizerRequest(requestJSON); err != nil {
+		t.Fatalf("Go request validation failed: %v", err)
 	}
 	save("01_optimizer_request_sent_to_manager.json", requestJSON)
 	var request struct {

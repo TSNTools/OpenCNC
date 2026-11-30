@@ -51,7 +51,10 @@ func submitOptimizationJobWithTimings(
 		return nil, "", fmt.Errorf("request conversion: %w", err)
 	}
 
-	if err := requestadapter.ValidateOptimizerRequest(requestJSON); err != nil {
+	started = time.Now()
+	err = requestadapter.ValidateOptimizerRequest(requestJSON)
+	timings.record("oaas_request_validation_ms", started, err == nil)
+	if err != nil {
 		return nil, "", fmt.Errorf("request validation: %w", err)
 	}
 
