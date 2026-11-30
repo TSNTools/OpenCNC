@@ -378,3 +378,56 @@ func TestDecodeResponseGCLGateStates(t *testing.T) {
 		})
 	}
 }
+
+// verifies that:
+// - GCL entries and cycle time are replaced.
+// - All omitted optional metadata is preserved.
+// - The returned gate-state bitmap is correctly mapped.
+func TestMergeResponseGCLPreservesMetadata(t *testing.T) {
+	offset := int64(100)
+
+	existing := &qbv.GateControlList{
+		ScheduleId:            "existing-schedule",
+		BaseTime:              5000,
+		BaseTimeRef:           qbv.TimestampReference_UNIX_EPOCH,
+		CycleTime:             2000,
+		AdminState:            qbv.AdminState_ENABLED,
+		Description:           "existing description",
+		InterfaceTimeOffsetNs: &offset,
+		Entries: []*qbv.GateControlEntry{
+			{
+				Index:        0,
+				TimeInterval: 2000,
+				GateStates:   []byte{1},
+			},
+		},
+	}
+
+	payload := `{
+        "cycleTime": 1000,
+        "entries": [{
+            "index": 0,
+            "timeInterval": 1000,
+            "gateStates": "CA=="
+        }]
+    }`
+
+	expected := proto.Clone(existing).(*qbv.GateControlList)
+	expected.CycleTime = 1000
+	expected.Entries = []*qbv.GateControlEntry{
+		{
+			Index:        0,
+			TimeInterval: 1000,
+			GateStates:   []byte{8},
+		},
+	}
+
+	updated, err := mergeResponseGCL(existing, []byte(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !proto.Equal(updated, expected) {
+		t.Fatal("GCL replacement or metadata preservation failed")
+	}
+}
