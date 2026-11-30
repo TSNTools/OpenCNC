@@ -304,7 +304,7 @@ type responseCBSRecordDelta struct {
 // Native stream configuration updates support paths,
 // transmission offsets and queue assignments.
 // Pointers distinguish omitted numeric fields from explicit zero values.
-type nativeRouteID struct {
+type nativeStreamID struct {
 	MacAddress string  `json:"macAddress"`
 	UniqueID   *uint32 `json:"uniqueId"`
 }
@@ -314,14 +314,14 @@ type nativeRouteHop struct {
 	IngressPortID string  `json:"ingressPortId"`
 	EgressPortID  string  `json:"egressPortId"`
 }
-type nativeRouteConfiguration struct {
+type nativeStreamConfigurationUpdate struct {
 	Path              []nativeRouteHop `json:"path"`
 	TimeAwareOffsetNs *uint64          `json:"timeAwareOffsetNs"`
 	QueueAssignments  json.RawMessage  `json:"queueAssignments,omitempty"`
 }
-type nativeRouteUpdate struct {
-	StreamID      *nativeRouteID            `json:"streamId"`
-	Configuration *nativeRouteConfiguration `json:"configuration"`
+type nativeStreamUpdate struct {
+	StreamID      *nativeStreamID            `json:"streamId"`
+	Configuration *nativeStreamConfigurationUpdate `json:"configuration"`
 }
 type nativeStreamKey struct {
 	MacAddress string
@@ -329,7 +329,7 @@ type nativeStreamKey struct {
 }
 
 func applyStreamConfigurationUpdates(model *forwardingplane.ForwardingPlaneModel, raw json.RawMessage) error {
-	var updates []nativeRouteUpdate
+	var updates []nativeStreamUpdate
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&updates); err != nil {

@@ -52,7 +52,7 @@ func applyStagedStreamAdditions(
 		originalByKey[key] = entry
 	}
 
-	routes := make([]nativeRouteUpdate, 0, len(additions))
+	routes := make([]nativeStreamUpdate, 0, len(additions))
 	pcpValues := make(map[nativeStreamKey]uint32)
 	seen := make(map[nativeStreamKey]bool)
 	for index, addition := range additions {
@@ -67,7 +67,7 @@ func applyStagedStreamAdditions(
 		if !hasID {
 			return fmt.Errorf("stream addition %d lacks definition.streamId", index)
 		}
-		var id nativeRouteID
+		var id nativeStreamID
 		if err := json.Unmarshal(rawID, &id); err != nil ||
 			id.UniqueID == nil || id.MacAddress == "" {
 			return fmt.Errorf("stream addition %d has invalid composite StreamId", index)
@@ -167,7 +167,7 @@ func applyStagedStreamAdditions(
 				// The common native stream mapper handles replacement and safety checks.
 				queueAssignments = value
 			case "streamId":
-				var configID nativeRouteID
+				var configID nativeStreamID
 				if err := json.Unmarshal(value, &configID); err != nil ||
 					configID.UniqueID == nil || configID.MacAddress != key.MacAddress ||
 					*configID.UniqueID != key.UniqueID {
@@ -193,9 +193,9 @@ func applyStagedStreamAdditions(
 			if err := json.Unmarshal(field, &hops); err != nil || len(hops) == 0 {
 				return fmt.Errorf("stream addition %s/%d requires nonempty path", key.MacAddress, key.UniqueID)
 			}
-			routes = append(routes, nativeRouteUpdate{
-				StreamID: &nativeRouteID{MacAddress: key.MacAddress, UniqueID: id.UniqueID},
-				Configuration: &nativeRouteConfiguration{
+			routes = append(routes, nativeStreamUpdate{
+				StreamID: &nativeStreamID{MacAddress: key.MacAddress, UniqueID: id.UniqueID},
+				Configuration: &nativeStreamConfigurationUpdate{
 					Path:              hops,
 					TimeAwareOffsetNs: timeAwareOffsetNs,
 					QueueAssignments:  queueAssignments,
