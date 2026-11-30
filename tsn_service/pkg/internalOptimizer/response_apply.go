@@ -366,6 +366,18 @@ func applyStreamConfigurationUpdates(model *forwardingplane.ForwardingPlaneModel
 
 	seen := make(map[nativeStreamKey]bool)
 	for i, update := range updates {
+
+		// An omitted path preserves the existing route, whereas
+		// an explicitly empty path requests route removal.
+		// Route clearing is not supported by the current native
+		// adapter. Reject it explicitly to avoid silently ignoring
+		// a requested configuration change.
+		if update.Configuration != nil &&
+			update.Configuration.Path != nil &&
+			len(update.Configuration.Path) == 0 {
+			return fmt.Errorf(
+				"stream update %d: path clearing is not supported", i)
+		}
 		if update.StreamID == nil || update.StreamID.MacAddress == "" || update.StreamID.UniqueID == nil ||
 			update.Configuration == nil ||
 			(len(update.Configuration.Path) == 0 &&

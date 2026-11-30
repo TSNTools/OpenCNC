@@ -199,7 +199,12 @@ func TestApplyValidatedOptimizerResponseRejectsInvalidGeneratedPathWithoutMutati
 		}, nil, "requires composite streamId"},
 		{"empty path", func(result map[string]any) {
 			nativeStreamChanges(result)[0].(map[string]any)["configuration"].(map[string]any)["path"] = []any{}
-		}, nil, "nonempty configuration.path"},
+		}, nil, "path clearing is not supported"},
+		{"empty path with offset", func(result map[string]any) {
+			cfg := nativeStreamChanges(result)[0].(map[string]any)["configuration"].(map[string]any)
+			cfg["path"] = []any{}
+			cfg["timeAwareOffsetNs"] = 1000
+		}, nil, "path clearing is not supported"},
 		{"wrong hop number", func(result map[string]any) {
 			hops := nativeStreamChanges(result)[0].(map[string]any)["configuration"].(map[string]any)["path"].([]any)
 			hops[0].(map[string]any)["hopNumber"] = 5
