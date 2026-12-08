@@ -34,7 +34,7 @@ func buildOaaSRequestWithDeviceModels(
 		return nil, fmt.Errorf("UNI PCP input: %w", err)
 	}
 
-	options, err := buildRequestOptions()
+	options, err := buildRequestOptions(requestFPM)
 	if err != nil {
 		return nil, err
 	}

@@ -64,6 +64,23 @@ func StartOptimization(
 		}
 		return nil, fmt.Errorf("failed to create forwarding-plane model")
 	}
+	if fullFlow {
+		if routeFile := os.Getenv("OAAS_PREDEFINED_ROUTES_FILE"); routeFile != "" {
+			routes, err := loadPredefinedRoutes(routeFile)
+			if err != nil {
+				timings.record("oaas_cnc_data_ms", dataStarted, false)
+				return nil, fmt.Errorf("OaaS route loading: %w", err)
+			}
+
+			routedFPM, err := applyPredefinedRoutestoFPM(fpm, routes)
+			if err != nil {
+				timings.record("oaas_cnc_data_ms", dataStarted, false)
+				return nil, fmt.Errorf("OaaS route assignment: %w", err)
+			}
+
+			fpm = routedFPM
+		}
+	}
 	if fullFlow && os.Getenv("OAAS_CAPTURE_INPUTS") == "1" {
 		dir, err := os.MkdirTemp("", "oaas-cnc-capture-")
 		if err != nil {

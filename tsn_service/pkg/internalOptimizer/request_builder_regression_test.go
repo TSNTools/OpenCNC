@@ -2,6 +2,7 @@ package internalOptimizer
 
 import (
 	"OpenCNC/common/structures/devicemodelregistry"
+	streamconfig "OpenCNC/common/structures/stream_config"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	optimizer "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 	"bytes"
@@ -12,6 +13,8 @@ import (
 	"testing"
 
 	"google.golang.org/protobuf/proto"
+
+	"OpenCNC/tsn_service/pkg/internalOptimizer/requestadapter"
 
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -208,6 +211,74 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 		}
 	})
 
+	t.Run("PredefinedFixedRouting", func(t *testing.T) {
+		t.Setenv("OAAS_FULL_FLOW", "true")
+		t.Setenv("OAAS_PREDEFINED_ROUTES_FILE", "routes.json")
+
+		testFPM := proto.Clone(&fpm).(*forwardingplane.ForwardingPlaneModel)
+
+		for _, s := range testFPM.GetStreams() {
+			s.Configuration.VlanId = proto.Uint32(100)
+		}
+
+		result, err := buildOaaSRequest(&task, testFPM)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := requestadapter.ValidateOptimizerRequest(result); err != nil {
+			t.Fatalf("shared contract validation failed: %v", err)
+		}
+		var request struct {
+			ForwardingPlane struct {
+				Streams []struct {
+					DecisionVariables struct {
+						Routing string `json:"routing"`
+					} `json:"decisionVariables"`
+
+					Configuration struct {
+						VlanID *uint32          `json:"vlanId"`
+						Path   []nativeRouteHop `json:"path"`
+					} `json:"configuration"`
+				} `json:"streams"`
+			} `json:"forwardingPlane"`
+		}
+
+		if err := json.Unmarshal(result, &request); err != nil {
+			t.Fatal(err)
+		}
+
+		streams := request.ForwardingPlane.Streams
+
+		if len(streams) != len(testFPM.GetStreams()) {
+			t.Fatal("incorrect stream count")
+		}
+
+		for i, s := range streams {
+			if s.DecisionVariables.Routing != "fixed" {
+				t.Fatalf("stream %d: expected fixed routing", i)
+			}
+
+			if s.Configuration.VlanID == nil ||
+				*s.Configuration.VlanID != 100 {
+				t.Fatalf("stream %d: incorrect VLAN", i)
+			}
+
+			expected := testFPM.Streams[i].Configuration.Path
+
+			actual, err := toNativeRoute(s.Configuration.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !proto.Equal(
+				&streamconfig.StreamConfiguration{Path: expected},
+				&streamconfig.StreamConfiguration{Path: actual},
+			) {
+				t.Fatalf("stream %d: predefined path changed", i)
+			}
+		}
+	})
 	t.Run("GenericTASRequest", func(t *testing.T) {
 		t.Setenv("OAAS_MECHANISM", "TAS")
 
