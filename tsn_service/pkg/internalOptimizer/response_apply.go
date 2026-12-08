@@ -19,25 +19,58 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// applyValidatedOptimizerResponse applies validated configuration changes
-// to a clone of the original ForwardingPlaneModel, independently of the
-// optimizer or algorithm type.
-//
-// Supports CBS, GCL, and stream configuration updates while preserving
-// unrelated fields. Unsupported changes are rejected.
-//
-// Performs only native mapping and defensive safety checks.
-// Shared contract validation must be completed beforehand.
+// applyValidatedOptimizerResponse applies validated changes to a clone of the
+// original forwarding-plane model. Shared contract validation happens upstream.
 func applyValidatedOptimizerResponse(
 	validated *validatedOptimizationResult,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
-	if validated == nil || validated.Original == nil || validated.Validation == nil {
-		return nil, fmt.Errorf("response application requires a validated result and preserved original model")
+	if err := checkResponseApplicationInput(validated); err != nil {
+		return nil, fmt.Errorf("Response application failed (no updated model returned) while checking the application inputs: %w", err)
+	}
+	rawChanges, err := decodeSuccessfulResponse(validated.OptimizerResult)
+	if err != nil {
+		return nil, fmt.Errorf("Response application failed (no updated model returned) while decoding the optimizer result: %w", err)
+	}
+	clone, err := cloneForwardingPlane(validated.Original)
+	if err != nil {
+		return nil, fmt.Errorf("Response application failed (no updated model returned) while copying the original forwarding-plane model: %w", err)
+	}
+	changes, err := decodeApplicableChanges(rawChanges, validated.Validation.Applicable)
+	if err != nil {
+		return nil, fmt.Errorf("Response application failed (no updated model returned) while checking the requested changes: %w", err)
+	}
+	if len(changes) == 0 {
+		return clone, nil // Validated no-op.
+	}
+	if err := applyStreamChanges(clone, changes); err != nil {
+		return nil, fmt.Errorf("Response application failed (no updated model returned) while applying stream changes: %w", err)
+	}
+	if err := applyConfigurationChanges(clone, changes); err != nil {
+		return nil, fmt.Errorf("Response application failed (no updated model returned) while applying topology configuration changes: %w", err)
+	}
+	if err := ensureModelChanged(clone, validated.Original); err != nil {
+		return nil, fmt.Errorf("Response application failed (no updated model returned) while checking the updated forwarding-plane model: %w", err)
+	}
+	return clone, nil
+}
+
+func checkResponseApplicationInput(validated *validatedOptimizationResult) error {
+	if validated == nil {
+		return fmt.Errorf("response application requires a validated result and preserved original model: no validated result was supplied")
+	}
+	if validated.Original == nil {
+		return fmt.Errorf("response application requires a validated result and preserved original model: the original forwarding-plane model is missing")
+	}
+	if validated.Validation == nil {
+		return fmt.Errorf("response application requires a validated result and preserved original model: the validation report is missing")
 	}
 	if validated.Original.GetTopology() == nil {
-		return nil, fmt.Errorf("response application requires preserved topology")
+		return fmt.Errorf("response application requires preserved topology: the original forwarding-plane model has no topology")
 	}
+	return nil
+}
 
+func decodeSuccessfulResponse(raw json.RawMessage) (json.RawMessage, error) {
 	// Read the generic result envelope without imposing an algorithm-specific
 	// response type. Reject changes outside the supported Phase 1 paths below.
 	var result struct {
@@ -46,64 +79,73 @@ func applyValidatedOptimizerResponse(
 			Changes json.RawMessage `json:"changes"`
 		} `json:"solution"`
 	}
-	if err := json.Unmarshal(validated.OptimizerResult, &result); err != nil {
+	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, fmt.Errorf("decode validated optimizer response: %w", err)
 	}
 	if result.Status != "success" {
-		return nil, fmt.Errorf("cannot apply unsuccessful optimizer result")
+		return nil, fmt.Errorf("cannot apply unsuccessful optimizer result: status is %q; expected \"success\"", result.Status)
 	}
+	return result.Solution.Changes, nil
+}
 
-	clone, ok := proto.Clone(validated.Original).(*forwardingplane.ForwardingPlaneModel)
+func cloneForwardingPlane(original *forwardingplane.ForwardingPlaneModel) (*forwardingplane.ForwardingPlaneModel, error) {
+	clone, ok := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
 	if !ok || clone == nil {
 		return nil, fmt.Errorf("clone original forwarding-plane model failed")
 	}
+	return clone, nil
+}
 
+func decodeApplicableChanges(raw json.RawMessage, applicable bool) (map[string]json.RawMessage, error) {
 	var changes map[string]json.RawMessage
-	if len(result.Solution.Changes) == 0 ||
-		bytes.Equal(bytes.TrimSpace(result.Solution.Changes), []byte("null")) {
-		return nil, fmt.Errorf("optimizer response has no changes object")
+	if len(raw) == 0 ||
+		bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, fmt.Errorf("optimizer response has no changes object: solution.changes is missing or null")
 	}
-	if err := json.Unmarshal(result.Solution.Changes, &changes); err != nil || changes == nil {
-		return nil, fmt.Errorf("invalid optimizer changes object: %v", err)
+	if err := json.Unmarshal(raw, &changes); err != nil || changes == nil {
+		return nil, fmt.Errorf("invalid optimizer changes object: solution.changes must be a JSON object (decoder detail: %v)", err)
 	}
 	if len(changes) == 0 {
-		if validated.Validation.Applicable {
-			return nil, fmt.Errorf("response marked applicable but contains no changes")
+		if applicable {
+			return nil, fmt.Errorf("response marked applicable but contains no changes: Applicable is true, but solution.changes is empty")
 		}
-		return clone, nil // Validated no-op; no changes to the preserved FPM.
+		return changes, nil // Validated no-op.
 	}
-	if !validated.Validation.Applicable {
-		return nil, fmt.Errorf("nonempty optimizer changes were marked inapplicable")
+	if !applicable {
+		return nil, fmt.Errorf("nonempty optimizer changes were marked inapplicable: Applicable is false, but solution.changes contains updates")
 	}
 
 	for path := range changes {
 		if path != "configuration" && path != "streams" && path != "streamAdditions" {
-			return nil, fmt.Errorf("unsupported response change path %q", path)
+			return nil, fmt.Errorf("unsupported response change path %q: this adapter supports only configuration, streams and streamAdditions", path)
 		}
 	}
+	return changes, nil
+}
 
+func applyStreamChanges(clone *forwardingplane.ForwardingPlaneModel, changes map[string]json.RawMessage) error {
 	// Apply validated stream configuration changes.
 	// Reject unsupported fields to prevent silent data loss.
 	if additionJSON, hasAdditions := changes["streamAdditions"]; hasAdditions {
 		if err := applyStagedStreamAdditions(clone, additionJSON); err != nil {
-			return nil, fmt.Errorf("apply staged stream additions: %w", err)
+			return fmt.Errorf("apply staged stream additions: %w", err)
 		}
 	}
 	if routeJSON, hasRoutes := changes["streams"]; hasRoutes {
 		if err := applyStreamConfigurationUpdates(clone, routeJSON); err != nil {
-			return nil, fmt.Errorf("apply generated stream paths: %w", err)
+			return fmt.Errorf("apply generated stream paths: %w", err)
 		}
 	}
+	return nil
+}
 
+func applyConfigurationChanges(clone *forwardingplane.ForwardingPlaneModel, changes map[string]json.RawMessage) error {
 	configJSON, hasConfiguration := changes["configuration"]
 	if !hasConfiguration {
-		if proto.Equal(clone, validated.Original) {
-			return nil, fmt.Errorf("response update did not change the preserved forwarding-plane model")
-		}
-		return clone, nil // Validated stream only response.
+		return nil // Stream-only response; final equality check is done by the caller.
 	}
 	if bytes.Equal(bytes.TrimSpace(configJSON), []byte("null")) {
-		return nil, fmt.Errorf("configuration change must be an object")
+		return fmt.Errorf("configuration change must be an object: solution.changes.configuration is null")
 	}
 
 	// DisallowUnknownFields applies recursively to nested node/port/queue/CBS
@@ -115,37 +157,41 @@ func applyValidatedOptimizerResponse(
 	decoder := json.NewDecoder(bytes.NewReader(configJSON))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&configuration); err != nil {
-		return nil, fmt.Errorf("unsupported or invalid configuration change: %w", err)
+		return fmt.Errorf("unsupported or invalid configuration change: %w", err)
 	}
 	if len(configuration.NodeConfigs) == 0 {
 		_, hasRoutes := changes["streams"]
 		_, hasAdditions := changes["streamAdditions"]
 		if !hasRoutes && !hasAdditions {
-			return nil, fmt.Errorf("applicable response contains no node updates or stream paths")
+			return fmt.Errorf("applicable response contains no node updates or stream paths: nodeConfigs is empty and neither streams nor streamAdditions is present")
 		}
-		if proto.Equal(clone, validated.Original) {
-			return nil, fmt.Errorf("response update did not change the preserved forwarding-plane model")
-		}
-		return clone, nil // Empty topology update with validated stream changes.
+		return nil // Empty topology update with validated stream changes.
 	}
-
 	// Stream-only updates do not require topology configuration.
 	// Native port updates require preserved topology configuration.
 	if clone.Configuration == nil {
-		return nil, fmt.Errorf("CBS queue updates require preserved topology configuration")
+		return fmt.Errorf("CBS queue updates require preserved topology configuration: the original model has no configuration object for the requested node/port updates")
 	}
+	physicalPorts, err := buildPhysicalPortIndex(clone)
+	if err != nil {
+		return fmt.Errorf("cannot index the preserved physical topology: %w", err)
+	}
+	return applyNodeChanges(clone.Configuration, configuration.NodeConfigs, physicalPorts)
+}
+
+func buildPhysicalPortIndex(clone *forwardingplane.ForwardingPlaneModel) (map[string]map[string]int32, error) {
 	physicalPorts := make(map[string]map[string]int32)
-	for _, node := range clone.GetTopology().GetNodes() {
+	for nodeIndex, node := range clone.GetTopology().GetNodes() {
 		if node == nil || node.GetName() == "" {
-			return nil, fmt.Errorf("invalid physical topology node")
+			return nil, fmt.Errorf("invalid physical topology node at topology.nodes[%d]: node is nil or has an empty name", nodeIndex)
 		}
 		if _, duplicate := physicalPorts[node.GetName()]; duplicate {
 			return nil, fmt.Errorf("duplicate physical topology node %q", node.GetName())
 		}
 		ports := make(map[string]int32)
-		for _, port := range node.GetPorts() {
+		for portIndex, port := range node.GetPorts() {
 			if port == nil || port.GetId() == "" {
-				return nil, fmt.Errorf("invalid physical topology port on %s", node.GetName())
+				return nil, fmt.Errorf("invalid physical topology port on %s at ports[%d]: port is nil or has an empty ID", node.GetName(), portIndex)
 			}
 			if _, duplicate := ports[port.GetId()]; duplicate {
 				return nil, fmt.Errorf("duplicate physical topology port %s/%s", node.GetName(), port.GetId())
@@ -154,127 +200,174 @@ func applyValidatedOptimizerResponse(
 		}
 		physicalPorts[node.GetName()] = ports
 	}
+	return physicalPorts, nil
+}
 
+func applyNodeChanges(configuration *topology_config.TopologyConfig, nodes []responseNodeDelta, physicalPorts map[string]map[string]int32) error {
 	seenNodes := make(map[string]bool)
-	for _, nodeDelta := range configuration.NodeConfigs {
+	for _, nodeDelta := range nodes {
 		if seenNodes[nodeDelta.NodeID] {
-			return nil, fmt.Errorf("duplicate configuration update node %s", nodeDelta.NodeID)
+			return fmt.Errorf("duplicate configuration update node %s", nodeDelta.NodeID)
 		}
 		seenNodes[nodeDelta.NodeID] = true
 		portCounts, knownNode := physicalPorts[nodeDelta.NodeID]
 		if !knownNode {
-			return nil, fmt.Errorf("configuration update references unknown physical node %s", nodeDelta.NodeID)
+			return fmt.Errorf("configuration update references unknown physical node %s: no node with this ID exists in the preserved topology", nodeDelta.NodeID)
 		}
-		node, err := findOrAppendNodeConfig(clone.Configuration, nodeDelta.NodeID)
+		node, err := findOrAppendNodeConfig(configuration, nodeDelta.NodeID)
 		if err != nil {
-			return nil, err
+			return fmt.Errorf("cannot locate or create native configuration for node %q: %w", nodeDelta.NodeID, err)
 		}
 		if len(nodeDelta.PortConfigs) == 0 {
-			return nil, fmt.Errorf("configuration update node %s has no port updates", nodeDelta.NodeID)
+			return fmt.Errorf("configuration update node %s has no port updates", nodeDelta.NodeID)
 		}
-		seenPorts := make(map[string]bool)
-		for _, portDelta := range nodeDelta.PortConfigs {
-			if seenPorts[portDelta.PortID] {
-				return nil, fmt.Errorf("duplicate configuration update port %s/%s", nodeDelta.NodeID, portDelta.PortID)
-			}
-			seenPorts[portDelta.PortID] = true
-			queueCount, knownPort := portCounts[portDelta.PortID]
-			if !knownPort {
-				return nil, fmt.Errorf("configuration update references unknown physical port %s/%s", nodeDelta.NodeID, portDelta.PortID)
-			}
-			port, err := findOrAppendPortConfig(node, portDelta.PortID)
+		if err := applyPortChanges(node, nodeDelta, portCounts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyPortChanges(node *topology_config.NodeConfig, nodeDelta responseNodeDelta, portCounts map[string]int32) error {
+	seenPorts := make(map[string]bool)
+	for _, portDelta := range nodeDelta.PortConfigs {
+		if seenPorts[portDelta.PortID] {
+			return fmt.Errorf("duplicate configuration update port %s/%s", nodeDelta.NodeID, portDelta.PortID)
+		}
+		seenPorts[portDelta.PortID] = true
+		queueCount, knownPort := portCounts[portDelta.PortID]
+		if !knownPort {
+			return fmt.Errorf("configuration update references unknown physical port %s/%s: this port does not exist on the specified node in the preserved topology", nodeDelta.NodeID, portDelta.PortID)
+		}
+		port, err := findOrAppendPortConfig(node, portDelta.PortID)
+		if err != nil {
+			return fmt.Errorf("cannot locate or create native configuration for node %q, port %q: %w", nodeDelta.NodeID, portDelta.PortID, err)
+		}
+		if len(portDelta.QueueConfigs) == 0 && len(portDelta.GCL) == 0 {
+			return fmt.Errorf(
+				"configuration update port %s/%s has no supported updates",
+				nodeDelta.NodeID, portDelta.PortID,
+			)
+		}
+
+		if len(portDelta.GCL) > 0 {
+			gcl, err := mergeResponseGCL(port.Gcl, portDelta.GCL)
 			if err != nil {
-				return nil, err
-			}
-			if len(portDelta.QueueConfigs) == 0 && len(portDelta.GCL) == 0 {
-				return nil, fmt.Errorf(
-					"configuration update port %s/%s has no supported updates",
-					nodeDelta.NodeID, portDelta.PortID,
-				)
+				return fmt.Errorf("apply GCL: node %q, port %q: %w", nodeDelta.NodeID, portDelta.PortID, err)
 			}
 
-			if len(portDelta.GCL) > 0 {
-				gcl, err := mergeResponseGCL(port.Gcl, portDelta.GCL)
-				if err != nil {
-					return nil, fmt.Errorf("apply GCL: %w", err)
-				}
-
-				port.Gcl = gcl
-			}
-			seenQueues := make(map[uint32]bool)
-			for _, queueDelta := range portDelta.QueueConfigs {
-				if seenQueues[queueDelta.QueueID] {
-					return nil, fmt.Errorf("duplicate queue update %s/%s/%d", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID)
-				}
-				seenQueues[queueDelta.QueueID] = true
-				if queueCount <= 0 || uint64(queueDelta.QueueID) >= uint64(queueCount) {
-					return nil, fmt.Errorf("queue %s/%s/%d is outside the %d physical queues", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID, queueCount)
-				}
-				if len(queueDelta.CBS) == 0 {
-					return nil, fmt.Errorf("queue update %s/%s/%d has no CBS records", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID)
-				}
-				queue, newlyAdded, err := findOrAppendQueueConfig(port, queueDelta.QueueID)
-				if err != nil {
-					return nil, err
-				}
-				if queueDelta.Scheduling != nil {
-					if *queueDelta.Scheduling != "CREDIT_BASED_SHAPER" {
-						return nil, fmt.Errorf("unsupported non-CBS scheduling change for %s/%s/%d", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID)
-					}
-					queue.Scheduling = topology_config.SchedulingModel_CREDIT_BASED_SHAPER.Enum()
-				} else if newlyAdded || queue.GetScheduling() != topology_config.SchedulingModel_CREDIT_BASED_SHAPER {
-					return nil, fmt.Errorf("queue %s/%s/%d must explicitly select CREDIT_BASED_SHAPER", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID)
-				}
-				seenCBS := make(map[uint32]bool)
-				for _, delta := range queueDelta.CBS {
-					if seenCBS[delta.EgressQueueID] {
-						return nil, fmt.Errorf("duplicate CBS record for %s/%s/%d", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID)
-					}
-					seenCBS[delta.EgressQueueID] = true
-					if delta.EgressQueueID != queueDelta.QueueID {
-						return nil, fmt.Errorf("CBS egressQueueId does not match parent queueId for %s/%s/%d", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID)
-					}
-					cbs, isNew, err := findOrAppendCBSConfig(queue, delta.EgressQueueID)
-					if err != nil {
-						return nil, err
-					}
-					if isNew && (delta.AdminState == nil || delta.AdminIdleSlopeBps == nil ||
-						delta.SendSlopeBps == nil || delta.HiCreditBytes == nil || delta.LoCreditBytes == nil) {
-						return nil, fmt.Errorf("new CBS record %s/%s/%d requires complete parameters", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID)
-					}
-					if delta.AdminState != nil {
-						switch *delta.AdminState {
-						case "ENABLED":
-							cbs.AdminState = qav.AdminState_ENABLED
-						case "DISABLED":
-							cbs.AdminState = qav.AdminState_DISABLED
-						default:
-							return nil, fmt.Errorf("invalid CBS adminState for %s/%s/%d", nodeDelta.NodeID, portDelta.PortID, queueDelta.QueueID)
-						}
-					}
-					if delta.AdminIdleSlopeBps != nil {
-						cbs.AdminIdleSlopeBps = *delta.AdminIdleSlopeBps
-					}
-					if delta.SendSlopeBps != nil {
-						cbs.SendSlopeBps = *delta.SendSlopeBps
-					}
-					if delta.HiCreditBytes != nil {
-						cbs.HiCreditBytes = *delta.HiCreditBytes
-					}
-					if delta.LoCreditBytes != nil {
-						cbs.LoCreditBytes = *delta.LoCreditBytes
-					}
-					if delta.Description != nil {
-						cbs.Description = *delta.Description
-					}
-				}
-			}
+			port.Gcl = gcl
+		}
+		if err := applyQueueChanges(port, nodeDelta.NodeID, portDelta, queueCount); err != nil {
+			return err
 		}
 	}
-	if proto.Equal(clone, validated.Original) {
-		return nil, fmt.Errorf("response update did not change the preserved forwarding-plane model")
+	return nil
+}
+
+func applyQueueChanges(port *topology_config.PortConfig, nodeID string, portDelta responsePortDelta, queueCount int32) error {
+	seenQueues := make(map[uint32]bool)
+	for _, queueDelta := range portDelta.QueueConfigs {
+		if seenQueues[queueDelta.QueueID] {
+			return fmt.Errorf("duplicate queue update %s/%s/%d", nodeID, portDelta.PortID, queueDelta.QueueID)
+		}
+		seenQueues[queueDelta.QueueID] = true
+		if queueCount <= 0 || uint64(queueDelta.QueueID) >= uint64(queueCount) {
+			if queueCount <= 0 {
+				return fmt.Errorf("queue %s/%s/%d is outside the %d physical queues: node %q, port %q has no valid physical queue count (%d)", nodeID, portDelta.PortID, queueDelta.QueueID, queueCount, nodeID, portDelta.PortID, queueCount)
+			}
+			return fmt.Errorf("queue %s/%s/%d is outside the %d physical queues: node %q, port %q has valid queue IDs 0 to %d, but the optimizer requested queue %d", nodeID, portDelta.PortID, queueDelta.QueueID, queueCount, nodeID, portDelta.PortID, queueCount-1, queueDelta.QueueID)
+		}
+		if len(queueDelta.CBS) == 0 {
+			return fmt.Errorf("queue update %s/%s/%d has no CBS records", nodeID, portDelta.PortID, queueDelta.QueueID)
+		}
+		queue, newlyAdded, err := findOrAppendQueueConfig(port, queueDelta.QueueID)
+		if err != nil {
+			return fmt.Errorf("cannot locate or create native configuration for node %q, port %q, queue %d: %w", nodeID, portDelta.PortID, queueDelta.QueueID, err)
+		}
+		if queueDelta.Scheduling != nil {
+			if *queueDelta.Scheduling != "CREDIT_BASED_SHAPER" {
+				return fmt.Errorf("unsupported non-CBS scheduling change for %s/%s/%d: received %q; expected CREDIT_BASED_SHAPER", nodeID, portDelta.PortID, queueDelta.QueueID, *queueDelta.Scheduling)
+			}
+			queue.Scheduling = topology_config.SchedulingModel_CREDIT_BASED_SHAPER.Enum()
+		} else if newlyAdded || queue.GetScheduling() != topology_config.SchedulingModel_CREDIT_BASED_SHAPER {
+			return fmt.Errorf("queue %s/%s/%d must explicitly select CREDIT_BASED_SHAPER: scheduling was omitted and this is a new queue or its existing scheduling is not CBS", nodeID, portDelta.PortID, queueDelta.QueueID)
+		}
+		if err := applyCBSChanges(queue, nodeID, portDelta.PortID, queueDelta); err != nil {
+			return err
+		}
 	}
-	return clone, nil
+	return nil
+}
+
+func applyCBSChanges(queue *topology_config.QueueConfig, nodeID, portID string, queueDelta responseQueueDelta) error {
+	seenCBS := make(map[uint32]bool)
+	for _, delta := range queueDelta.CBS {
+		if seenCBS[delta.EgressQueueID] {
+			return fmt.Errorf("duplicate CBS record for %s/%s/%d", nodeID, portID, queueDelta.QueueID)
+		}
+		seenCBS[delta.EgressQueueID] = true
+		if delta.EgressQueueID != queueDelta.QueueID {
+			return fmt.Errorf("CBS egressQueueId does not match parent queueId for %s/%s/%d: received %d; expected %d", nodeID, portID, queueDelta.QueueID, delta.EgressQueueID, queueDelta.QueueID)
+		}
+		cbs, isNew, err := findOrAppendCBSConfig(queue, delta.EgressQueueID)
+		if err != nil {
+			return fmt.Errorf("cannot locate or create CBS record for node %q, port %q, queue %d: %w", nodeID, portID, delta.EgressQueueID, err)
+		}
+		if isNew && (delta.AdminState == nil || delta.AdminIdleSlopeBps == nil ||
+			delta.SendSlopeBps == nil || delta.HiCreditBytes == nil || delta.LoCreditBytes == nil) {
+			missing := []string{}
+			if delta.AdminState == nil {
+				missing = append(missing, "adminState")
+			}
+			if delta.AdminIdleSlopeBps == nil {
+				missing = append(missing, "adminIdleSlopeBps")
+			}
+			if delta.SendSlopeBps == nil {
+				missing = append(missing, "sendSlopeBps")
+			}
+			if delta.HiCreditBytes == nil {
+				missing = append(missing, "hiCreditBytes")
+			}
+			if delta.LoCreditBytes == nil {
+				missing = append(missing, "loCreditBytes")
+			}
+			return fmt.Errorf("new CBS record %s/%s/%d requires complete parameters: missing fields %v", nodeID, portID, queueDelta.QueueID, missing)
+		}
+		if delta.AdminState != nil {
+			switch *delta.AdminState {
+			case "ENABLED":
+				cbs.AdminState = qav.AdminState_ENABLED
+			case "DISABLED":
+				cbs.AdminState = qav.AdminState_DISABLED
+			default:
+				return fmt.Errorf("invalid CBS adminState for %s/%s/%d: received %q; expected ENABLED or DISABLED", nodeID, portID, queueDelta.QueueID, *delta.AdminState)
+			}
+		}
+		if delta.AdminIdleSlopeBps != nil {
+			cbs.AdminIdleSlopeBps = *delta.AdminIdleSlopeBps
+		}
+		if delta.SendSlopeBps != nil {
+			cbs.SendSlopeBps = *delta.SendSlopeBps
+		}
+		if delta.HiCreditBytes != nil {
+			cbs.HiCreditBytes = *delta.HiCreditBytes
+		}
+		if delta.LoCreditBytes != nil {
+			cbs.LoCreditBytes = *delta.LoCreditBytes
+		}
+		if delta.Description != nil {
+			cbs.Description = *delta.Description
+		}
+	}
+	return nil
+}
+
+func ensureModelChanged(clone, original *forwardingplane.ForwardingPlaneModel) error {
+	if proto.Equal(clone, original) {
+		return fmt.Errorf("response update did not change the preserved forwarding-plane model: the applicable changes produced a model identical to the original")
+	}
+	return nil
 }
 
 type responseNodeDelta struct {
@@ -320,7 +413,7 @@ type nativeStreamConfigurationUpdate struct {
 	QueueAssignments  json.RawMessage  `json:"queueAssignments,omitempty"`
 }
 type nativeStreamUpdate struct {
-	StreamID      *nativeStreamID            `json:"streamId"`
+	StreamID      *nativeStreamID                  `json:"streamId"`
 	Configuration *nativeStreamConfigurationUpdate `json:"configuration"`
 }
 type nativeStreamKey struct {
