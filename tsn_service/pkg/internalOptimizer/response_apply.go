@@ -11,22 +11,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func applyStreamChanges(clone *forwardingplane.ForwardingPlaneModel, changes map[string]json.RawMessage) error {
-	// Apply validated stream configuration changes.
-	// Reject unsupported fields to prevent silent data loss.
-	if additionJSON, hasAdditions := changes["streamAdditions"]; hasAdditions {
-		if err := applyStagedStreamAdditions(clone, additionJSON); err != nil {
-			return fmt.Errorf("apply staged stream additions: %w", err)
-		}
-	}
-	if routeJSON, hasRoutes := changes["streams"]; hasRoutes {
-		if err := applyStreamConfigurationUpdates(clone, routeJSON); err != nil {
-			return fmt.Errorf("apply generated stream paths: %w", err)
-		}
-	}
-	return nil
-}
-
 func extractResponseChanges(
 	raw json.RawMessage,
 ) (map[string]json.RawMessage, error) {
@@ -49,51 +33,6 @@ func cloneFPM(original *forwardingplane.ForwardingPlaneModel) (*forwardingplane.
 	if !ok || clone == nil {
 		return nil, fmt.Errorf("clone original forwarding-plane model failed")
 	}
-	return clone, nil
-}
-
-func applyChanges(
-	clone *forwardingplane.ForwardingPlaneModel,
-	changes map[string]json.RawMessage,
-) error {
-
-	if err := applyStreamChanges(clone, changes); err != nil {
-		return err
-	}
-
-	if err := applyConfigurationChanges(clone, changes); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func applyValidatedOptimizerResponse(
-	validated *validatedOptimizationResult,
-) (*forwardingplane.ForwardingPlaneModel, error) {
-
-	if validated == nil || validated.Validation == nil {
-		return nil, fmt.Errorf("validated optimizer result is required")
-	}
-
-	changes, err := extractResponseChanges(validated.OptimizerResult)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := validateNativeChanges(validated.OriginalFPM, changes); err != nil {
-		return nil, err
-	}
-
-	clone, err := cloneFPM(validated.OriginalFPM)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := applyChanges(clone, changes); err != nil {
-		return nil, err
-	}
-
 	return clone, nil
 }
 
