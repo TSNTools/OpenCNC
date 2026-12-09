@@ -11,7 +11,6 @@ import (
 	"OpenCNC/common/structures/topology_config"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 
-	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -41,10 +40,9 @@ func responseApplyOriginal() *forwardingplane.ForwardingPlaneModel {
 	}
 }
 
-func validatedFixture(original *forwardingplane.ForwardingPlaneModel, applicable bool, payload string) *validatedOptimizationResult {
+func validatedFixture(original *forwardingplane.ForwardingPlaneModel, payload string) *validatedOptimizationResult {
 	return &validatedOptimizationResult{
 		OriginalFPM:     original,
-		Validation:      &tsncontracts.ResponseValidationReport{Applicable: applicable},
 		OptimizerResult: []byte(payload),
 	}
 }
@@ -88,7 +86,7 @@ func findQueueInTest(t *testing.T, model *forwardingplane.ForwardingPlaneModel, 
 func TestNativeResponseApplicationPreservesOriginal(t *testing.T) {
 	original := responseApplyOriginal()
 	before := proto.Clone(original)
-	merged, err := applyResponseForTest(validatedFixture(original, true, cbsUpdateFixture))
+	merged, err := applyResponseForTest(validatedFixture(original, cbsUpdateFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +152,7 @@ func TestNativeResponseApplicationMergesExistingCBSFields(t *testing.T) {
 		}},
 	})
 	payload := `{"status":"success","solution":{"changes":{"configuration":{"nodeConfigs":[{"nodeId":"SW1","portConfigs":[{"portId":"P4","queueConfigs":[{"queueId":5,"cbs":[{"egressQueueId":5,"adminIdleSlopeBps":250}]}]}]}]}}}}`
-	merged, err := applyResponseForTest(validatedFixture(original, true, payload))
+	merged, err := applyResponseForTest(validatedFixture(original, payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +174,7 @@ func TestNativeResponseApplicationMergesExistingCBSFields(t *testing.T) {
 func TestNativeResponseApplicationNoOpReturnsClone(t *testing.T) {
 	original := responseApplyOriginal()
 	payload := `{"status":"success","solution":{"changes":{}}}`
-	cloned, err := applyResponseForTest(validatedFixture(original, false, payload))
+	cloned, err := applyResponseForTest(validatedFixture(original, payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +197,7 @@ func TestNativeResponseApplicationRejectsBadInputs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			original := responseApplyOriginal()
 			before := proto.Clone(original)
-			merged, err := applyResponseForTest(validatedFixture(original, true, tc.payload))
+			merged, err := applyResponseForTest(validatedFixture(original, tc.payload))
 			if err == nil || !strings.Contains(err.Error(), tc.expected) {
 				t.Fatalf("expected error containing %q, got model %v and error %v", tc.expected, merged, err)
 			}
@@ -217,7 +215,7 @@ func TestNativeResponseApplicationRejectsDuplicateOriginalConfig(t *testing.T) {
 	original := responseApplyOriginal()
 	duplicate := proto.Clone(original.Configuration.NodeConfigs[0]).(*topology_config.NodeConfig)
 	original.Configuration.NodeConfigs = append(original.Configuration.NodeConfigs, duplicate)
-	merged, err := applyResponseForTest(validatedFixture(original, true, cbsUpdateFixture))
+	merged, err := applyResponseForTest(validatedFixture(original, cbsUpdateFixture))
 	if err == nil || merged != nil {
 		t.Fatal("duplicate original configuration was accepted")
 	}
@@ -240,7 +238,7 @@ func TestNativeResponseApplicationRejectsUnsupportedChangePaths(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			original := responseApplyOriginal()
 			before := proto.Clone(original)
-			got, err := applyResponseForTest(validatedFixture(original, true, tc.payload))
+			got, err := applyResponseForTest(validatedFixture(original, tc.payload))
 			if err == nil || got != nil {
 				t.Fatalf("expected unsupported change rejection, got model %v, err %v", got, err)
 			}
@@ -296,7 +294,7 @@ func TestApplyValidatedGCLResponse(t *testing.T) {
     }`
 
 	updated, err := applyResponseForTest(
-		validatedFixture(original, true, payload),
+		validatedFixture(original, payload),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -477,7 +475,7 @@ func TestApplyGCLExplicitZeroValues(t *testing.T) {
     }`
 
 	updated, err := applyResponseForTest(
-		validatedFixture(original, true, payload),
+		validatedFixture(original, payload),
 	)
 	if err != nil {
 		t.Fatal(err)

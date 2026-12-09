@@ -3,7 +3,6 @@ package internalOptimizer
 import (
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 
 	streamconfig "OpenCNC/common/structures/stream_config"
@@ -19,9 +18,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// These tests exercise the actual shared v1.0.0 validation path with a
-// preserved OpenCNC snapshot, followed by native application. They do NOT
-// exercise a live OaaS Manager, CBS computation, or hardware deployment.
+// These tests exercise shared structural validation with a preserved OpenCNC
+// snapshot, followed by native application of valid synthetic results. They do
+// not exercise live Manager semantics, optimizer computation or deployment.
 func boundaryRequestAndOriginal(t *testing.T) ([]byte, *forwardingplane.ForwardingPlaneModel, []map[string]any) {
 	t.Helper()
 	// Reuse the existing CNC fixture converter rather than inventing another
@@ -150,21 +149,7 @@ func TestBoundaryRealSharedValidationThenNativeGeneratedRoute(t *testing.T) {
 	}
 	validated, err := validateOptimizerPayload(boundaryResponse(t, original, path, false), validationContext)
 	if err != nil {
-		t.Fatalf("actual shared v1.0.0 validation rejected generated route: %v", err)
-	}
-	if validated.Validation == nil || !validated.Validation.Applicable {
-		t.Fatalf("valid route response should be semantically applicable: %+v", validated.Validation)
-	}
-	// Shared JSON-level validation must not pretend CNC application has been
-	// verified; that is the responsibility of the native boundary below.
-	foundPending := false
-	for _, issue := range validated.Validation.NotVerified {
-		if issue.Validator == "RESP-ROUTE-02" {
-			foundPending = true
-		}
-	}
-	if !foundPending {
-		t.Fatal("expected shared report to retain native route-application NOT_VERIFIED caveat")
+		t.Fatalf("structural validation rejected generated route: %v", err)
 	}
 	updated, err := applyResponseForTest(validated)
 	if err != nil {
@@ -204,9 +189,6 @@ func TestBoundaryRealSharedValidationThenCombinedCBSAndRoute(t *testing.T) {
 	if err != nil {
 		t.Fatalf("actual shared validation rejected combined response: %v", err)
 	}
-	if validated.Validation == nil || !validated.Validation.Applicable {
-		t.Fatal("combined response should be semantically applicable")
-	}
 	updated, err := applyResponseForTest(validated)
 	if err != nil {
 		t.Fatalf("native CBS+route application: %v", err)
@@ -222,7 +204,7 @@ func TestBoundaryRealSharedValidationThenCombinedCBSAndRoute(t *testing.T) {
 	}
 }
 
-func TestBoundaryRealSharedValidationRejectsBrokenRouteBeforeApplication(t *testing.T) {
+func TestBoundaryStructuralValidationLeavesRouteSemanticsToManager(t *testing.T) {
 	useFakeSnapshotStore(t)
 	request, original, path := boundaryRequestAndOriginal(t)
 	before := proto.Clone(original)
@@ -234,15 +216,17 @@ func TestBoundaryRealSharedValidationRejectsBrokenRouteBeforeApplication(t *test
 		t.Fatalf("load response validation context: %v", err)
 	}
 	validated, err := validateOptimizerPayload(boundaryResponse(t, original, path, false), validationContext)
-	if err == nil || validated != nil || !strings.Contains(err.Error(), "Route segment") {
-		t.Fatalf("invalid route must fail shared validation before native apply: validated=%v, err=%v", validated, err)
+	if err != nil || validated == nil {
+		t.Fatalf("schema-valid route must not trigger Manager semantic validation in CNC: %v", err)
 	}
+	// This deliberately invalid route must be rejected by Manager semantics.
+	// Do not apply it: the structural test does not simulate Manager acceptance.
 	if !proto.Equal(original, before) {
 		t.Fatal("rejected response changed original model")
 	}
 }
 
-func TestBoundaryRealSharedValidationRejectsMissingRouteNoOp(t *testing.T) {
+func TestBoundaryStructuralValidationLeavesRequiredRouteCheckToManager(t *testing.T) {
 	useFakeSnapshotStore(t)
 	request, original, _ := boundaryRequestAndOriginal(t)
 	const jobID = "job-boundary-missing-route"
@@ -252,9 +236,10 @@ func TestBoundaryRealSharedValidationRejectsMissingRouteNoOp(t *testing.T) {
 		t.Fatalf("load response validation context: %v", err)
 	}
 	validated, err := validateOptimizerPayload([]byte(successfulNoChangeCBSResponse), validationContext)
-	if err == nil || validated != nil || !strings.Contains(err.Error(), "Missing optimize-route") {
-		t.Fatalf("successful no-op must not skip missing generated route: validated=%v, err=%v", validated, err)
+	if err != nil || validated == nil {
+		t.Fatalf("schema-valid no-op must not repeat the Manager's required-route check: %v", err)
 	}
+	// Required routes are a Manager obligation; this synthetic result is not applied.
 }
 
 func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
@@ -374,10 +359,6 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
 		t.Fatalf("shared TAS validation failed: %v", err)
 	}
 
-	if validated.Validation == nil || !validated.Validation.Applicable {
-		t.Fatal("TAS response must be applicable")
-	}
-
 	// Native response application.
 	updated, err := applyResponseForTest(validated)
 	if err != nil {
@@ -426,7 +407,7 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
 	}
 }
 
-func TestBoundaryRouteReplacementAuthorization(t *testing.T) {
+func TestBoundaryRouteReplacementLeavesAuthorizationToManager(t *testing.T) {
 	useFakeSnapshotStore(t)
 	_, original := originalRequestAndSnapshotForResponseTest(t)
 
@@ -538,16 +519,12 @@ func TestBoundaryRouteReplacementAuthorization(t *testing.T) {
 			}
 			validated, err := validateOptimizerPayload(boundaryResponse(t, original, path, false), validationContext)
 
-			if routing == "fixed" {
-				if err == nil || validated != nil ||
-					!strings.Contains(err.Error(), "shared response validation failed") {
-					t.Fatal("unauthorized route replacement must be rejected")
-				}
-				t.Logf("Expected rejection: %v", err)
-			} else {
-				if err != nil {
-					t.Fatalf("authorized route replacement rejected: %v", err)
-				}
+			if err != nil || validated == nil {
+				t.Fatalf("structural validation must not depend on the request's routing decision: %v", err)
+			}
+			// Only simulate native application of the authorized case. Manager
+			// must reject the fixed-routing case before returning a result.
+			if routing == "optimize" {
 
 				updated, err := applyResponseForTest(validated)
 				if err != nil {

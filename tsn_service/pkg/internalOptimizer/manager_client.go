@@ -245,8 +245,9 @@ type ManagerJobResult struct {
 
 // extracts the raw optimizer payload only after
 // checking the trusted Manager job identifier and completed state.
-// The caller MUST subsequently apply shared structural/semantic validation
-// against the original request and preserved forwarding-plane model.
+// The caller must validate the payload structure and status, then check
+// native application safety against the preserved forwarding-plane model.
+// The Manager is responsible for contextual semantic validation.
 func parseCompletedManagerResult(data []byte, expectedJobID string) (json.RawMessage, error) {
 	if strings.TrimSpace(expectedJobID) == "" {
 		return nil, fmt.Errorf("expected Manager job ID is required to identify the correct optimization result")

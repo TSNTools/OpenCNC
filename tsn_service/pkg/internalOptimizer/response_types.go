@@ -6,8 +6,6 @@ import (
 	streamconfig "OpenCNC/common/structures/stream_config"
 	"OpenCNC/common/structures/topology_config"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
-
-	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
 )
 
 type responseValidationContext struct {
@@ -22,7 +20,6 @@ type responseValidationContext struct {
 type validatedOptimizationResult struct {
 	OriginalFPM     *forwardingplane.ForwardingPlaneModel
 	OptimizerResult json.RawMessage
-	Validation      *tsncontracts.ResponseValidationReport
 }
 type nativeStreamID struct {
 	MacAddress string  `json:"macAddress"`

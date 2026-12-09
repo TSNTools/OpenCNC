@@ -88,7 +88,7 @@ func TestApplyStagedAdditionsTwoStreamsNoDuplicatesAndPreservation(t *testing.T)
 	original := stagedTwoStreamOriginal()
 	before := proto.Clone(original)
 	payload := marshalStagedResponse(t, stagedTwoStreamResponse())
-	got, err := applyResponseForTest(validatedFixture(original, true, payload))
+	got, err := applyResponseForTest(validatedFixture(original, payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestApplyStagedAdditionsCreatesMissingNativeConfiguration(t *testing.T) {
 	original := stagedTwoStreamOriginal()
 	original.Streams[1].Configuration = nil
 	before := proto.Clone(original)
-	got, err := applyResponseForTest(validatedFixture(original, true, marshalStagedResponse(t, stagedTwoStreamResponse())))
+	got, err := applyResponseForTest(validatedFixture(original, marshalStagedResponse(t, stagedTwoStreamResponse())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestApplyStagedAdditionsCombinedWithCBS(t *testing.T) {
 		t.Fatal(err)
 	}
 	stagedAdditionChanges(result)["configuration"] = stagedAdditionChanges(cbs)["configuration"]
-	got, err := applyResponseForTest(validatedFixture(original, true, marshalStagedResponse(t, result)))
+	got, err := applyResponseForTest(validatedFixture(original, marshalStagedResponse(t, result)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestApplyStagedAdditionsRejectsInvalidWithoutMutation(t *testing.T) {
 			result := stagedTwoStreamResponse()
 			tc.mutate(result, original)
 			before := proto.Clone(original)
-			got, err := applyResponseForTest(validatedFixture(original, true, marshalStagedResponse(t, result)))
+			got, err := applyResponseForTest(validatedFixture(original, marshalStagedResponse(t, result)))
 			if err == nil || got != nil || !strings.Contains(err.Error(), tc.expected) {
 				t.Fatalf("expected error containing %q, got model=%v err=%v", tc.expected, got, err)
 			}
@@ -225,7 +225,7 @@ func TestApplyStagedAdditionsAtomicOnBadCBSAfterRoutes(t *testing.T) {
 	config := stagedAdditionChanges(cbs)["configuration"].(map[string]any)
 	config["nodeConfigs"].([]any)[0].(map[string]any)["nodeId"] = "not-a-node"
 	stagedAdditionChanges(result)["configuration"] = config
-	got, err := applyResponseForTest(validatedFixture(original, true, marshalStagedResponse(t, result)))
+	got, err := applyResponseForTest(validatedFixture(original, marshalStagedResponse(t, result)))
 	if err == nil || got != nil || !strings.Contains(err.Error(), "unknown physical node") {
 		t.Fatalf("expected atomic rejection; result=%v err=%v", got, err)
 	}
@@ -243,7 +243,7 @@ func TestApplyStagedAdditionsWithTransmissionOffsets(t *testing.T) {
 	stagedAdditionConfig(result, 1)["timeAwareOffsetNs"] = 5000
 
 	got, err := applyResponseForTest(
-		validatedFixture(original, true, marshalStagedResponse(t, result)),
+		validatedFixture(original, marshalStagedResponse(t, result)),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestApplyStagedAdditionsWithExistingPaths(t *testing.T) {
 			result := stagedTwoStreamResponse()
 
 			got, err := applyResponseForTest(
-				validatedFixture(original, true,
+				validatedFixture(original,
 					marshalStagedResponse(t, result)),
 			)
 			if err != nil {
@@ -356,7 +356,7 @@ func TestApplyCombinedGCLAndStreamUpdates(t *testing.T) {
 	}
 
 	updated, err := applyResponseForTest(
-		validatedFixture(original, true,
+		validatedFixture(original,
 			marshalStagedResponse(t, result)),
 	)
 	if err != nil {
@@ -430,7 +430,7 @@ func TestApplyStagedAdditionsPreservesQueueAssignments(t *testing.T) {
 	}
 
 	updated, err := applyResponseForTest(
-		validatedFixture(original, true,
+		validatedFixture(original,
 			marshalStagedResponse(t, result)),
 	)
 	if err != nil {
@@ -480,7 +480,7 @@ func TestApplyStagedAdditionsQueueAssignmentChanges(t *testing.T) {
 			}
 
 			updated, err := applyResponseForTest(
-				validatedFixture(original, true, marshalStagedResponse(t, result)),
+				validatedFixture(original, marshalStagedResponse(t, result)),
 			)
 			if tc.wantErr {
 				if err == nil || updated != nil || !strings.Contains(err.Error(), "queue assignment") {
@@ -516,11 +516,11 @@ func TestSharedResponseSchemaRejectsOutOfRangeAdditionPCP(t *testing.T) {
 	response["solution"].(map[string]any)["changes"] = stagedAdditionChanges(stagedTwoStreamResponse())
 	response["outcome"].(map[string]any)["configurationChanged"] = true
 
-	if err := tsncontracts.ValidateOptimizerResponseJSON([]byte(marshalStagedResponse(t, response))); err != nil {
+	if err := tsncontracts.ValidateCommonResponseJSON([]byte(marshalStagedResponse(t, response))); err != nil {
 		t.Fatalf("valid control response rejected: %v", err)
 	}
 	stagedAdditionConfig(response, 1)["pcp"] = 9
-	if err := tsncontracts.ValidateOptimizerResponseJSON([]byte(marshalStagedResponse(t, response))); err == nil {
+	if err := tsncontracts.ValidateCommonResponseJSON([]byte(marshalStagedResponse(t, response))); err == nil {
 		t.Fatal("shared response schema accepted PCP 9")
 	}
 }

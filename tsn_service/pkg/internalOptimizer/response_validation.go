@@ -1,5 +1,5 @@
 // Retrieves the saved request and FPM by job ID
-// and validates the optimizer response using the shared validator.
+// and validates the optimizer response structure and status.
 package internalOptimizer
 
 import (

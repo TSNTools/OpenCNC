@@ -108,8 +108,9 @@ func TestResponseValidationUsesStoredRequestAndPreservedModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if validated.Validation == nil || validated.Validation.Applicable {
-		t.Fatalf("valid no-change result must not authorize modifications: %+v", validated.Validation)
+	updated, err := applyResponseForTest(validated)
+	if err != nil || updated == nil || updated == validated.OriginalFPM || !proto.Equal(updated, originalCopy) {
+		t.Fatalf("no-change result must return an unchanged independent model: %v", err)
 	}
 	if !proto.Equal(validated.OriginalFPM, originalCopy) || !proto.Equal(fpm, originalCopy) {
 		t.Fatal("validation modified the original forwarding-plane model")
@@ -151,7 +152,7 @@ func TestResponseValidationRejectsInvalidSchema(t *testing.T) {
 	}
 }
 
-func TestResponseValidationRejectsCBSQueueMismatch(t *testing.T) {
+func TestResponseStructuralValidationDoesNotRepeatCBSQueueSemantics(t *testing.T) {
 	useFakeSnapshotStore(t)
 	requestJSON, fpm := originalRequestAndSnapshotForResponseTest(t)
 	saveResponseContextForTest(t, "job-queue-mismatch", requestJSON, fpm)
@@ -188,8 +189,18 @@ func TestResponseValidationRejectsCBSQueueMismatch(t *testing.T) {
 		t.Fatalf("load response validation context: %v", err)
 	}
 	validated, err := validateOptimizerPayload(responseJSON, validationContext)
-	if err == nil || validated != nil || !strings.Contains(err.Error(), "egressQueueId") {
-		t.Fatalf("shared semantic validation must reject mismatched CBS queue, got %v", err)
+	if err != nil || validated == nil {
+		t.Fatalf("structurally valid response must not repeat Manager semantic checks: %v", err)
+	}
+	// CNC must still reject a CBS record that cannot map to its parent queue.
+	// Native application safety is independent of Manager authorization.
+	before := proto.Clone(validated.OriginalFPM)
+	updated, err := applyResponseForTest(validated)
+	if err == nil || updated != nil {
+		t.Fatal("native application must reject the inconsistent queue update")
+	}
+	if !proto.Equal(validated.OriginalFPM, before) {
+		t.Fatal("failed application modified the preserved original FPM")
 	}
 }
 

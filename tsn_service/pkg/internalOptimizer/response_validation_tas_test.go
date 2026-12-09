@@ -274,10 +274,8 @@ func TestTASResponseValidation(t *testing.T) {
 				t.Fatalf("TAS response validation failed: %v", err)
 			}
 
-			if validated == nil ||
-				validated.Validation == nil ||
-				!validated.Validation.Applicable {
-				t.Fatal("expected applicable TAS response")
+			if validated == nil {
+				t.Fatal("expected structurally valid TAS response")
 			}
 
 			if !proto.Equal(original, before) ||
@@ -288,7 +286,7 @@ func TestTASResponseValidation(t *testing.T) {
 	}
 }
 
-func TestTASResponseValidationRejectsInvalidGCL(t *testing.T) {
+func TestTASStructuralValidationRejectsInvalidGCLFieldType(t *testing.T) {
 	useFakeSnapshotStore(t)
 
 	request, original, response :=
@@ -310,8 +308,8 @@ func TestTASResponseValidationRejectsInvalidGCL(t *testing.T) {
 
 	gcl := port["gcl"].(map[string]any)
 
-	// A gate interval must be strictly positive.
-	gcl["entries"].([]any)[0].(map[string]any)["timeInterval"] = 0
+	// A gate interval must be a number in the response schema.
+	gcl["entries"].([]any)[0].(map[string]any)["timeInterval"] = "invalid"
 
 	payload, err := json.Marshal(response)
 	if err != nil {
@@ -325,7 +323,7 @@ func TestTASResponseValidationRejectsInvalidGCL(t *testing.T) {
 	validated, err := validateOptimizerPayload(payload, validationContext)
 
 	if err == nil || validated != nil {
-		t.Fatal("invalid GCL must be rejected")
+		t.Fatal("schema-invalid GCL must be rejected")
 	}
 
 	if !proto.Equal(original, before) {

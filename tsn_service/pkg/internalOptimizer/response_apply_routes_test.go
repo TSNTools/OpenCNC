@@ -72,7 +72,7 @@ func nativeStreamChanges(result map[string]any) []any {
 func TestNativeResponseApplicationGeneratedPathOnlyPreservesAllOtherFields(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	before := proto.Clone(original)
-	got, err := applyResponseForTest(validatedFixture(original, true, nativeGeneratedRouteFixture))
+	got, err := applyResponseForTest(validatedFixture(original, nativeGeneratedRouteFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestNativeResponseApplicationGeneratedPathPreservesAbsentConfigurationStrea
 	original := nativeRouteApplyOriginal()
 	original.Streams[0].Configuration.StreamId = nil
 	before := proto.Clone(original)
-	got, err := applyResponseForTest(validatedFixture(original, true, nativeGeneratedRouteFixture))
+	got, err := applyResponseForTest(validatedFixture(original, nativeGeneratedRouteFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestNativeResponseApplicationCombinedCBSAndGeneratedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := applyResponseForTest(validatedFixture(original, true, string(payload)))
+	got, err := applyResponseForTest(validatedFixture(original, string(payload)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestNativeResponseApplicationGeneratedPathCreatesMissingConfiguration(t *te
 	original := nativeRouteApplyOriginal()
 	original.Streams[0].Configuration = nil
 	before := proto.Clone(original)
-	got, err := applyResponseForTest(validatedFixture(original, true, nativeGeneratedRouteFixture))
+	got, err := applyResponseForTest(validatedFixture(original, nativeGeneratedRouteFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestNativeResponseApplicationGeneratedPathWithEmptyCBSSection(t *testing.T)
 	payload := nativeModifyRoutePayload(t, func(result map[string]any) {
 		result["solution"].(map[string]any)["changes"].(map[string]any)["configuration"] = map[string]any{}
 	})
-	got, err := applyResponseForTest(validatedFixture(original, true, payload))
+	got, err := applyResponseForTest(validatedFixture(original, payload))
 	if err != nil || got == nil || len(got.Streams[0].GetConfiguration().GetPath()) != 1 {
 		t.Fatalf("empty CBS section with a valid path should be supported: model=%v err=%v", got, err)
 	}
@@ -234,7 +234,7 @@ func TestNativeResponseApplicationRejectsInvalidGeneratedPathWithoutMutation(t *
 				payload = nativeModifyRoutePayload(t, tc.alter)
 			}
 			before := proto.Clone(original)
-			got, err := applyResponseForTest(validatedFixture(original, true, payload))
+			got, err := applyResponseForTest(validatedFixture(original, payload))
 			if err == nil || got != nil || !strings.Contains(err.Error(), tc.expect) {
 				t.Fatalf("expected rejection containing %q; model=%v err=%v", tc.expect, got, err)
 			}
@@ -264,7 +264,7 @@ func TestNativeResponseApplicationAtomicOnBadCBSAfterGoodRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := applyResponseForTest(validatedFixture(original, true, string(payload)))
+	got, err := applyResponseForTest(validatedFixture(original, string(payload)))
 	if err == nil || got != nil || !strings.Contains(err.Error(), "unknown physical node") {
 		t.Fatalf("failed CBS delta after valid route must reject full result: model=%v err=%v", got, err)
 	}
@@ -279,7 +279,7 @@ func TestNativeResponseApplicationRouteOnlyWithoutTopologyConfiguration(t *testi
 	original := nativeRouteApplyOriginal()
 	original.Configuration = nil
 	before := proto.Clone(original)
-	got, err := applyResponseForTest(validatedFixture(original, true, nativeGeneratedRouteFixture))
+	got, err := applyResponseForTest(validatedFixture(original, nativeGeneratedRouteFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestNativeResponseApplicationStillRejectsCBSQueuesWithoutTopologyConfigurat
 	original := nativeRouteApplyOriginal()
 	original.Configuration = nil
 	before := proto.Clone(original)
-	got, err := applyResponseForTest(validatedFixture(original, true, cbsUpdateFixture))
+	got, err := applyResponseForTest(validatedFixture(original, cbsUpdateFixture))
 	if err == nil || got != nil || !strings.Contains(err.Error(), "native topology configuration is missing") {
 		t.Fatalf("CBS update without topology configuration must fail closed: model=%v err=%v", got, err)
 	}
@@ -336,7 +336,7 @@ func TestApplyValidatedStreamOffset(t *testing.T) {
     }`
 
 	updated, err := applyResponseForTest(
-		validatedFixture(original, true, payload),
+		validatedFixture(original, payload),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -388,7 +388,7 @@ func TestApplyValidatedNonzeroStreamOffset(t *testing.T) {
     }`
 
 	updated, err := applyResponseForTest(
-		validatedFixture(original, true, payload),
+		validatedFixture(original, payload),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -418,7 +418,7 @@ func TestApplyValidatedPathPreservesExistingOffset(t *testing.T) {
 
 	// Apply a path-only response without an offset field.
 	updated, err := applyResponseForTest(
-		validatedFixture(original, true, nativeGeneratedRouteFixture),
+		validatedFixture(original, nativeGeneratedRouteFixture),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -478,7 +478,7 @@ func TestApplyQueueAssignmentsWithStreamPath(t *testing.T) {
 				}
 			})
 
-			updated, err := applyResponseForTest(validatedFixture(original, true, payload))
+			updated, err := applyResponseForTest(validatedFixture(original, payload))
 			if !tc.queue {
 				if err == nil || updated != nil ||
 					!strings.Contains(err.Error(), "stale or ambiguous queue assignment") {
