@@ -161,7 +161,7 @@ func executeJob(
 	}
 
 	started = time.Now()
-	validationContext, err := loadResponseValidationContext(receipt.JobID)
+	validationContext, err := loadPreservedJobData(receipt.JobID)
 	timings.recordStageTiming(
 		"oaas_response_context_ms", started, err == nil,
 	)

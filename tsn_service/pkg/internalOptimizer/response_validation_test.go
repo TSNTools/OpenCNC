@@ -100,7 +100,7 @@ func TestResponseValidationUsesStoredRequestAndPreservedModel(t *testing.T) {
 	saveResponseContextForTest(t, "job-validated", requestJSON, fpm)
 
 	originalCopy := proto.Clone(fpm)
-	validationContext, err := loadResponseValidationContext("job-validated")
+	validationContext, err := loadPreservedJobData("job-validated")
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestResponseValidationRejectsMissingSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	validationContext, err := loadResponseValidationContext(jobID)
+	validationContext, err := loadPreservedJobData(jobID)
 	if err == nil || validationContext != nil ||
 		!strings.Contains(err.Error(), "preserved snapshot") {
 		t.Fatalf("missing snapshot must be rejected, got %v", err)
@@ -141,7 +141,7 @@ func TestResponseValidationRejectsInvalidSchema(t *testing.T) {
 	saveResponseContextForTest(t, "job-bad-response", requestJSON, fpm)
 
 	invalid := strings.Replace(successfulNoChangeCBSResponse, `"schemaVersion":"1.3"`, `"schemaVersion":"2.0"`, 1)
-	validationContext, err := loadResponseValidationContext("job-bad-response")
+	validationContext, err := loadPreservedJobData("job-bad-response")
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestResponseValidationRejectsCBSQueueMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	validationContext, err := loadResponseValidationContext("job-queue-mismatch")
+	validationContext, err := loadPreservedJobData("job-queue-mismatch")
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestResponseValidationRejectsCBSQueueMismatch(t *testing.T) {
 
 func TestResponseValidationRejectsMissingStoredContext(t *testing.T) {
 	useFakeSnapshotStore(t)
-	validationContext, err := loadResponseValidationContext("missing-job")
+	validationContext, err := loadPreservedJobData("missing-job")
 	if err == nil || validationContext != nil || !strings.Contains(err.Error(), "original request") {
 		t.Fatalf("missing request must prevent result validation, got %v", err)
 	}
@@ -355,7 +355,7 @@ func TestResponseFailureClassification(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			validationContext, err := loadResponseValidationContext(jobID)
+			validationContext, err := loadPreservedJobData(jobID)
 			if err != nil {
 				t.Fatalf("load response validation context: %v", err)
 			}

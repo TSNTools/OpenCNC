@@ -144,7 +144,7 @@ func TestBoundaryRealSharedValidationThenNativeGeneratedRoute(t *testing.T) {
 	const jobID = "job-boundary-route-only"
 	saveResponseContextForTest(t, jobID, request, original)
 
-	validationContext, err := loadResponseValidationContext(jobID)
+	validationContext, err := loadPreservedJobData(jobID)
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestBoundaryRealSharedValidationThenCombinedCBSAndRoute(t *testing.T) {
 	before := proto.Clone(original)
 	const jobID = "job-boundary-cbs-route"
 	saveResponseContextForTest(t, jobID, request, original)
-	validationContext, err := loadResponseValidationContext(jobID)
+	validationContext, err := loadPreservedJobData(jobID)
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestBoundaryRealSharedValidationRejectsBrokenRouteBeforeApplication(t *test
 	const jobID = "job-boundary-invalid-route"
 	saveResponseContextForTest(t, jobID, request, original)
 	path[0]["ingressPortId"] = "nonexistent-port"
-	validationContext, err := loadResponseValidationContext(jobID)
+	validationContext, err := loadPreservedJobData(jobID)
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestBoundaryRealSharedValidationRejectsMissingRouteNoOp(t *testing.T) {
 	request, original, _ := boundaryRequestAndOriginal(t)
 	const jobID = "job-boundary-missing-route"
 	saveResponseContextForTest(t, jobID, request, original)
-	validationContext, err := loadResponseValidationContext(jobID)
+	validationContext, err := loadPreservedJobData(jobID)
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
     }`
 
 	// Actual shared contract validation.
-	validationContext, err := loadResponseValidationContext(jobID)
+	validationContext, err := loadPreservedJobData(jobID)
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}
@@ -532,7 +532,7 @@ func TestBoundaryRouteReplacementAuthorization(t *testing.T) {
 			jobID := "job-route-replacement-" + routing
 			saveResponseContextForTest(t, jobID, request, original)
 
-			validationContext, err := loadResponseValidationContext(jobID)
+			validationContext, err := loadPreservedJobData(jobID)
 			if err != nil {
 				t.Fatalf("load response validation context: %v", err)
 			}

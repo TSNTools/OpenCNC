@@ -43,7 +43,7 @@ func responseApplyOriginal() *forwardingplane.ForwardingPlaneModel {
 
 func validatedFixture(original *forwardingplane.ForwardingPlaneModel, applicable bool, payload string) *validatedOptimizationResult {
 	return &validatedOptimizationResult{
-		Original:        original,
+		OriginalFPM:     original,
 		Validation:      &tsncontracts.ResponseValidationReport{Applicable: applicable},
 		OptimizerResult: []byte(payload),
 	}

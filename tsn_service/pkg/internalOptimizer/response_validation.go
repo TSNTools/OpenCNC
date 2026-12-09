@@ -15,48 +15,22 @@ import (
 var errOptimizerUnsuccessful = errors.New("optimizer result is not successful")
 
 type responseValidationContext struct {
-	JobID        string
-	Original     *forwardingplane.ForwardingPlaneModel
-	RequestJSON  []byte
-	BaselineJSON []byte
+	JobID       string
+	OriginalFPM *forwardingplane.ForwardingPlaneModel
+	RequestJSON []byte
 }
 
 // validatedOptimizationResult is intentionally private to internalOptimizer.
 // The preserved native model is not mutated during retrieval or validation.
 // Any subsequent configuration merge must clone Original first.
 type validatedOptimizationResult struct {
-	Original        *forwardingplane.ForwardingPlaneModel
+	OriginalFPM     *forwardingplane.ForwardingPlaneModel
 	OptimizerResult json.RawMessage
 	Validation      *tsncontracts.ResponseValidationReport
 }
 
-func extractFpmFromRequest(
-	requestJSON []byte,
-) ([]byte, error) {
-
-	var request struct {
-		SchemaVersion   string          `json:"schemaVersion"`
-		ForwardingPlane json.RawMessage `json:"forwardingPlane"`
-	}
-
-	if err := json.Unmarshal(requestJSON, &request); err != nil {
-		return nil, fmt.Errorf("decode saved original request: %w", err)
-	}
-
-	baseline := bytes.TrimSpace(request.ForwardingPlane)
-
-	if request.SchemaVersion != "1.4" ||
-		len(baseline) == 0 || baseline[0] != '{' {
-		return nil, fmt.Errorf(
-			"saved request is missing its v1.4 forwarding-plane context",
-		)
-	}
-
-	return append([]byte(nil), request.ForwardingPlane...), nil
-}
-
 // what the optimizer was originally asked to optimize.
-func loadResponseValidationContext(jobID string) (*responseValidationContext, error) {
+func loadPreservedJobData(jobID string) (*responseValidationContext, error) {
 	requestJSON, err := loadSubmittedRequest(jobID)
 	if err != nil {
 		return nil, fmt.Errorf("response validation original request: %w", err)
@@ -73,16 +47,10 @@ func loadResponseValidationContext(jobID string) (*responseValidationContext, er
 		)
 	}
 
-	baselineJSON, err := extractFpmFromRequest(requestJSON)
-	if err != nil {
-		return nil, fmt.Errorf("response validation baseline: %w", err)
-	}
-
 	return &responseValidationContext{
-		JobID:        jobID,
-		Original:     originalFPM,
-		RequestJSON:  requestJSON,
-		BaselineJSON: baselineJSON,
+		JobID:       jobID,
+		OriginalFPM: originalFPM,
+		RequestJSON: requestJSON,
 	}, nil
 }
 
@@ -95,10 +63,16 @@ func validateOptimizerPayload(
 		return nil, fmt.Errorf("response validation context is required")
 	}
 
+	submittedFPMJSON, err := extractSubmittedForwardingPlane(
+		validationContext.RequestJSON,
+	)
+	if err != nil {
+		return nil, err
+	}
 	report, err := tsncontracts.ValidateOptimizerResponseWithContextJSON(
 		optimizerJSON,
 		validationContext.RequestJSON,
-		validationContext.BaselineJSON,
+		submittedFPMJSON,
 		validationContext.JobID,
 		validationContext.JobID,
 	)
@@ -137,8 +111,33 @@ func validateOptimizerPayload(
 	}
 
 	return &validatedOptimizationResult{
-		Original:        validationContext.Original,
+		OriginalFPM:     validationContext.OriginalFPM,
 		OptimizerResult: append(json.RawMessage(nil), optimizerJSON...),
 		Validation:      report,
 	}, nil
+}
+func extractSubmittedForwardingPlane(
+	requestJSON []byte,
+) ([]byte, error) {
+
+	var request struct {
+		SchemaVersion   string          `json:"schemaVersion"`
+		ForwardingPlane json.RawMessage `json:"forwardingPlane"`
+	}
+
+	if err := json.Unmarshal(requestJSON, &request); err != nil {
+		return nil, fmt.Errorf("decode submitted request: %w", err)
+	}
+
+	if request.SchemaVersion != "1.4" {
+		return nil, fmt.Errorf("unsupported request schema version")
+	}
+
+	submittedFPMJSON := bytes.TrimSpace(request.ForwardingPlane)
+
+	if len(submittedFPMJSON) == 0 || submittedFPMJSON[0] != '{' {
+		return nil, fmt.Errorf("submitted request is missing a valid forwarding-plane object")
+	}
+
+	return append([]byte(nil), request.ForwardingPlane...), nil
 }

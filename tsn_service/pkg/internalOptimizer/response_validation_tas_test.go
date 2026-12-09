@@ -265,7 +265,7 @@ func TestTASResponseValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			validationContext, err := loadResponseValidationContext(jobID)
+			validationContext, err := loadPreservedJobData(jobID)
 			if err != nil {
 				t.Fatalf("load response validation context: %v", err)
 			}
@@ -318,7 +318,7 @@ func TestTASResponseValidationRejectsInvalidGCL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	validationContext, err := loadResponseValidationContext("job-invalid-gcl")
+	validationContext, err := loadPreservedJobData("job-invalid-gcl")
 	if err != nil {
 		t.Fatalf("load response validation context: %v", err)
 	}

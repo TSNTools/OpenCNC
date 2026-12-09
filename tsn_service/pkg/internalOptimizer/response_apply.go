@@ -31,7 +31,7 @@ func applyValidatedOptimizerResponse(
 	if err != nil {
 		return nil, fmt.Errorf("Response application failed (no updated model returned) while decoding the optimizer result: %w", err)
 	}
-	clone, err := cloneForwardingPlane(validated.Original)
+	clone, err := cloneForwardingPlane(validated.OriginalFPM)
 	if err != nil {
 		return nil, fmt.Errorf("Response application failed (no updated model returned) while copying the original forwarding-plane model: %w", err)
 	}
@@ -58,13 +58,13 @@ func checkResponseApplicationInput(validated *validatedOptimizationResult) error
 	if validated == nil {
 		return fmt.Errorf("response application requires a validated result and preserved original model: no validated result was supplied")
 	}
-	if validated.Original == nil {
+	if validated.OriginalFPM == nil {
 		return fmt.Errorf("response application requires a validated result and preserved original model: the original forwarding-plane model is missing")
 	}
 	if validated.Validation == nil {
 		return fmt.Errorf("response application requires a validated result and preserved original model: the validation report is missing")
 	}
-	if validated.Original.GetTopology() == nil {
+	if validated.OriginalFPM.GetTopology() == nil {
 		return fmt.Errorf("response application requires preserved topology: the original forwarding-plane model has no topology")
 	}
 	return nil
