@@ -51,6 +51,19 @@ func validatedFixture(original *forwardingplane.ForwardingPlaneModel, applicable
 
 const cbsUpdateFixture = `{"status":"success","solution":{"changes":{"configuration":{"nodeConfigs":[{"nodeId":"SW1","portConfigs":[{"portId":"P4","queueConfigs":[{"queueId":5,"scheduling":"CREDIT_BASED_SHAPER","cbs":[{"egressQueueId":5,"adminState":"ENABLED","adminIdleSlopeBps":12000000,"sendSlopeBps":88000000,"hiCreditBytes":26,"loCreditBytes":175}]}]}]}]}}}}`
 
+// Native application tests supply synthetic validated fixtures. Shared validation
+// itself is exercised separately by response_validation and boundary tests.
+func applyResponseForTest(
+	validated *validatedOptimizationResult,
+) (*forwardingplane.ForwardingPlaneModel, error) {
+	updated, prepared, err := prepareNativeFPMChanges(validated, nil)
+	if err != nil {
+		return nil, err
+	}
+	applyNativeFPMChanges(updated, prepared)
+	return updated, nil
+}
+
 func findQueueInTest(t *testing.T, model *forwardingplane.ForwardingPlaneModel, nodeID, portID string, queueID uint32) *topology_config.QueueConfig {
 	t.Helper()
 	for _, n := range model.GetConfiguration().GetNodeConfigs() {
@@ -72,10 +85,10 @@ func findQueueInTest(t *testing.T, model *forwardingplane.ForwardingPlaneModel, 
 	return nil
 }
 
-func TestApplyValidatedOptimizerResponsePreservesOriginal(t *testing.T) {
+func TestNativeResponseApplicationPreservesOriginal(t *testing.T) {
 	original := responseApplyOriginal()
 	before := proto.Clone(original)
-	merged, err := applyValidatedOptimizerResponse(validatedFixture(original, true, cbsUpdateFixture))
+	merged, err := applyResponseForTest(validatedFixture(original, true, cbsUpdateFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +140,7 @@ func TestApplyValidatedOptimizerResponsePreservesOriginal(t *testing.T) {
 	}
 }
 
-func TestApplyValidatedOptimizerResponseMergesExistingCBSFields(t *testing.T) {
+func TestNativeResponseApplicationMergesExistingCBSFields(t *testing.T) {
 	original := responseApplyOriginal()
 	p := original.Configuration.NodeConfigs[0].PortConfigs[0]
 	p.QueueConfigs = append(p.QueueConfigs, &topology_config.QueueConfig{
@@ -141,7 +154,7 @@ func TestApplyValidatedOptimizerResponseMergesExistingCBSFields(t *testing.T) {
 		}},
 	})
 	payload := `{"status":"success","solution":{"changes":{"configuration":{"nodeConfigs":[{"nodeId":"SW1","portConfigs":[{"portId":"P4","queueConfigs":[{"queueId":5,"cbs":[{"egressQueueId":5,"adminIdleSlopeBps":250}]}]}]}]}}}}`
-	merged, err := applyValidatedOptimizerResponse(validatedFixture(original, true, payload))
+	merged, err := applyResponseForTest(validatedFixture(original, true, payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,10 +173,10 @@ func TestApplyValidatedOptimizerResponseMergesExistingCBSFields(t *testing.T) {
 	}
 }
 
-func TestApplyValidatedOptimizerResponseNoOpReturnsClone(t *testing.T) {
+func TestNativeResponseApplicationNoOpReturnsClone(t *testing.T) {
 	original := responseApplyOriginal()
 	payload := `{"status":"success","solution":{"changes":{}}}`
-	cloned, err := applyValidatedOptimizerResponse(validatedFixture(original, false, payload))
+	cloned, err := applyResponseForTest(validatedFixture(original, false, payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +185,7 @@ func TestApplyValidatedOptimizerResponseNoOpReturnsClone(t *testing.T) {
 	}
 }
 
-func TestApplyValidatedOptimizerResponseRejectsBadInputs(t *testing.T) {
+func TestNativeResponseApplicationRejectsBadInputs(t *testing.T) {
 	cases := []struct{ name, payload, expected string }{
 		{"unknown node", strings.Replace(cbsUpdateFixture, `"nodeId":"SW1"`, `"nodeId":"unknown"`, 1), "unknown physical node"},
 		{"unknown port", strings.Replace(cbsUpdateFixture, `"portId":"P4"`, `"portId":"bad"`, 1), "unknown physical port"},
@@ -181,14 +194,12 @@ func TestApplyValidatedOptimizerResponseRejectsBadInputs(t *testing.T) {
 		{"new partial CBS record", strings.Replace(cbsUpdateFixture, `"adminState":"ENABLED","adminIdleSlopeBps":12000000,"sendSlopeBps":88000000,"hiCreditBytes":26,"loCreditBytes":175`, `"adminState":"ENABLED"`, 1), "complete parameters"},
 		{"non-CBS scheduling", strings.Replace(cbsUpdateFixture, `"CREDIT_BASED_SHAPER"`, `"STRICT_PRIORITY"`, 1), "non-CBS"},
 		{"missing scheduling on new queue", strings.Replace(cbsUpdateFixture, `"scheduling":"CREDIT_BASED_SHAPER",`, ``, 1), "explicitly select"},
-		{"unsuccessful result", strings.Replace(cbsUpdateFixture, `"status":"success"`, `"status":"failed"`, 1), "unsuccessful"},
-		{"no effective changes but applicable", `{"status":"success","solution":{"changes":{}}}`, "contains no changes"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			original := responseApplyOriginal()
 			before := proto.Clone(original)
-			merged, err := applyValidatedOptimizerResponse(validatedFixture(original, true, tc.payload))
+			merged, err := applyResponseForTest(validatedFixture(original, true, tc.payload))
 			if err == nil || !strings.Contains(err.Error(), tc.expected) {
 				t.Fatalf("expected error containing %q, got model %v and error %v", tc.expected, merged, err)
 			}
@@ -202,22 +213,11 @@ func TestApplyValidatedOptimizerResponseRejectsBadInputs(t *testing.T) {
 	}
 }
 
-func TestApplyValidatedOptimizerResponseRequiresValidation(t *testing.T) {
-	if model, err := applyValidatedOptimizerResponse(nil); err == nil || model != nil {
-		t.Fatal("nil validation accepted")
-	}
-	result := validatedFixture(responseApplyOriginal(), true, cbsUpdateFixture)
-	result.Validation = nil
-	if model, err := applyValidatedOptimizerResponse(result); err == nil || model != nil {
-		t.Fatal("missing report accepted")
-	}
-}
-
-func TestApplyValidatedOptimizerResponseRejectsDuplicateOriginalConfig(t *testing.T) {
+func TestNativeResponseApplicationRejectsDuplicateOriginalConfig(t *testing.T) {
 	original := responseApplyOriginal()
 	duplicate := proto.Clone(original.Configuration.NodeConfigs[0]).(*topology_config.NodeConfig)
 	original.Configuration.NodeConfigs = append(original.Configuration.NodeConfigs, duplicate)
-	merged, err := applyValidatedOptimizerResponse(validatedFixture(original, true, cbsUpdateFixture))
+	merged, err := applyResponseForTest(validatedFixture(original, true, cbsUpdateFixture))
 	if err == nil || merged != nil {
 		t.Fatal("duplicate original configuration was accepted")
 	}
@@ -225,7 +225,7 @@ func TestApplyValidatedOptimizerResponseRejectsDuplicateOriginalConfig(t *testin
 
 // Standard response fields are not equivalent to native CNC mappings.
 // The adapter MUST fail closed rather than silently ignoring unsupported paths.
-func TestApplyValidatedOptimizerResponseRejectsUnsupportedChangePaths(t *testing.T) {
+func TestNativeResponseApplicationRejectsUnsupportedChangePaths(t *testing.T) {
 	cases := []struct {
 		name    string
 		payload string
@@ -234,13 +234,13 @@ func TestApplyValidatedOptimizerResponseRejectsUnsupportedChangePaths(t *testing
 		{"link config", `{"status":"success","solution":{"changes":{"configuration":{"linkConfigs":[{"linkId":"L1"}]}}}}`},
 		{"port GCL", `{"status":"success","solution":{"changes":{"configuration":{"nodeConfigs":[{"nodeId":"SW1","portConfigs":[{"portId":"P4","gcl":{"cycleTime":500}}]}]}}}}`},
 		{"queue other field", `{"status":"success","solution":{"changes":{"configuration":{"nodeConfigs":[{"nodeId":"SW1","portConfigs":[{"portId":"P4","queueConfigs":[{"queueId":5,"maxFrameSize":1400}]}]}]}}}}`},
-		{"mixed supported and unsupported", `{"status":"success","solution":{"changes":{"configuration":{"nodeConfigs":[{"nodeId":"SW1","portConfigs":[{"portId":"P4","queueConfigs":[{"queueId":5,"scheduling":"CREDIT_BASED_SHAPER","cbs":[{"egressQueueId":5,"adminState":"ENABLED","adminIdleSlopeBps":12000000,"sendSlopeBps":88000000,"hiCreditBytes":26,"loCreditBytes":175}]}]}]}]},"streams":[]}}}`},
+		{"mixed supported and unsupported", `{"status":"success","solution":{"changes":{"configuration":{"nodeConfigs":[{"nodeId":"SW1","portConfigs":[{"portId":"P4","queueConfigs":[{"queueId":5,"scheduling":"CREDIT_BASED_SHAPER","cbs":[{"egressQueueId":5,"adminState":"ENABLED","adminIdleSlopeBps":12000000,"sendSlopeBps":88000000,"hiCreditBytes":26,"loCreditBytes":175}]}]}]}]},"streamRemovals":[]}}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			original := responseApplyOriginal()
 			before := proto.Clone(original)
-			got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, tc.payload))
+			got, err := applyResponseForTest(validatedFixture(original, true, tc.payload))
 			if err == nil || got != nil {
 				t.Fatalf("expected unsupported change rejection, got model %v, err %v", got, err)
 			}
@@ -248,14 +248,6 @@ func TestApplyValidatedOptimizerResponseRejectsUnsupportedChangePaths(t *testing
 				t.Fatal("rejected changes mutated preserved original")
 			}
 		})
-	}
-}
-
-func TestApplyValidatedOptimizerResponseRejectsChangesInNoOp(t *testing.T) {
-	original := responseApplyOriginal()
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, false, cbsUpdateFixture))
-	if err == nil || got != nil {
-		t.Fatalf("nonempty changes cannot be a no-op: model=%v err=%v", got, err)
 	}
 }
 
@@ -303,7 +295,7 @@ func TestApplyValidatedGCLResponse(t *testing.T) {
         }
     }`
 
-	updated, err := applyValidatedOptimizerResponse(
+	updated, err := applyResponseForTest(
 		validatedFixture(original, true, payload),
 	)
 	if err != nil {
@@ -484,7 +476,7 @@ func TestApplyGCLExplicitZeroValues(t *testing.T) {
         }
     }`
 
-	updated, err := applyValidatedOptimizerResponse(
+	updated, err := applyResponseForTest(
 		validatedFixture(original, true, payload),
 	)
 	if err != nil {
