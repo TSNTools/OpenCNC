@@ -66,7 +66,7 @@ func TestExecuteOptimizationJobMockManagerReturnsUpdatedModel(t *testing.T) {
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
 
-	updated, err := executeOptimizationJob(context.Background(), task, original, nil)
+	updated, err := executeJob(context.Background(), task, original, nil, nil)
 	if err != nil {
 		t.Fatalf("complete request-to-return flow: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestExecuteOptimizationJobRejectsFailedManagerJob(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	updated, err := executeOptimizationJob(context.Background(), task, original, nil)
+	updated, err := executeJob(context.Background(), task, original, nil, nil)
 	if err == nil || updated != nil || !strings.Contains(err.Error(), "FAILED") {
 		t.Fatalf("failed Manager job must not yield a model: model=%v error=%v", updated, err)
 	}

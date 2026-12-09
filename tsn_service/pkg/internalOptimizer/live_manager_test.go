@@ -449,7 +449,7 @@ func runLiveManagerCBSFullWorkflow(t *testing.T, realEtcd bool) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	updated, err := executeOptimizationJob(ctx, task, original, nil)
+	updated, err := executeJob(ctx, task, original, nil, nil)
 	if err != nil {
 		t.Fatalf("live Manager/CBS -> shared validation -> Go FPM apply: %v", err)
 	}
@@ -624,8 +624,8 @@ func TestLiveManagerTASFullWorkflowReturnsUpdatedFPM(t *testing.T) {
 	)
 	defer cancel()
 
-	updated, err := executeOptimizationJob(
-		ctx, task, original, nil,
+	updated, err := executeJob(
+		ctx, task, original, nil,nil
 	)
 	if err != nil {
 		t.Fatal(err)

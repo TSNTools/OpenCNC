@@ -105,28 +105,6 @@ func submitJob(
 	return receipt, snapshotID, nil
 }
 
-// orchestrates the approved CNC integration boundary:
-func executeOptimizationJob(
-	ctx context.Context,
-	task *optimizer.OptimizationTask,
-	fpm *forwardingplane.ForwardingPlaneModel,
-	deviceModels map[string]*devicemodelregistry.DeviceModel,
-) (*forwardingplane.ForwardingPlaneModel, error) {
-	return executeOptimizationJobWithObservability(ctx, nil, task, fpm, deviceModels)
-}
-
-func executeOptimizationJobWithObservability(
-	ctx context.Context,
-	obs *observability.Client,
-	task *optimizer.OptimizationTask,
-	fpm *forwardingplane.ForwardingPlaneModel,
-	deviceModels map[string]*devicemodelregistry.DeviceModel,
-) (*forwardingplane.ForwardingPlaneModel, error) {
-	timings := newOAASTimingRecorder(obs)
-	defer timings.publishTimingsAsync()
-	return executeJob(ctx, task, fpm, deviceModels, timings)
-}
-
 func executeJob(
 	ctx context.Context,
 	task *optimizer.OptimizationTask,
