@@ -1,31 +1,41 @@
-// preserve and retrieve the original optimization inputs associated with each Manager job.
+// Manages the preserved optimization inputs associated with each Manager job.
 package internalOptimizer
 
 import (
-	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 
 	"github.com/google/uuid"
 )
 
 const jobSnapshotPrefix = "optimizations.jobs."
 
-func jobSnapshotKey(jobID string) (string, error) {
+// Generate the common storage key for a Manager job.
+func generateJobKey(jobID string) (string, error) {
 	if strings.TrimSpace(jobID) == "" {
 		return "", fmt.Errorf("job ID is required")
 	}
 
-	// Encode the ID so it is safe to use as an etcd key.
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(jobID))
 	return jobSnapshotPrefix + encoded, nil
 }
 
-// link a manager's job id with its preserved CNC snapshot.
-func saveJobSnapshotLink(jobID, snapshotID string) error {
-	key, err := jobSnapshotKey(jobID)
+// Generate the storage key for the submitted request.
+func jobRequestKey(jobID string) (string, error) {
+	key, err := generateJobKey(jobID)
+	if err != nil {
+		return "", err
+	}
+
+	return key + ".request", nil
+}
+
+func linkJobToNativeFPM(jobID, snapshotID string) error {
+	key, err := generateJobKey(jobID)
 	if err != nil {
 		return err
 	}
@@ -38,66 +48,60 @@ func saveJobSnapshotLink(jobID, snapshotID string) error {
 	return snapshotWrite([]byte(snapshotID), key)
 }
 
-// fetch original cnc snapshot for the manager's job id
-func loadSnapshotForJob(
+func loadNativeFPMForJob(
 	jobID string,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
-	key, err := jobSnapshotKey(jobID)
+
+	key, err := generateJobKey(jobID)
 	if err != nil {
 		return nil, err
 	}
 
 	data, err := snapshotRead(key)
 	if err != nil {
-		return nil, fmt.Errorf("find snapshot for job %q: %w", jobID, err)
+		return nil, fmt.Errorf(
+			"find native FPM for job %q: %w", jobID, err,
+		)
 	}
 
 	return loadNativeFPM(string(data))
 }
 
-// jobRequestKey keeps the original, submitted OptimizerRequest JSON alongside
-// the existing job-ID -> native ForwardingPlaneModel snapshot link.
-// The request must be saved as sent; rebuilding it after completion can change
-// scope, options, capabilities, or even the original network state.
-func jobRequestKey(jobID string) (string, error) {
-	key, err := jobSnapshotKey(jobID)
-	if err != nil {
-		return "", err
-	}
-	return key + ".request", nil
-}
-
-// saveJobRequest stores the exact validated v1.4 request
-// submitted to the Manager. It never logs request contents.
-func saveJobRequest(jobID string, requestJSON []byte) error {
+func saveSubmittedRequest(jobID string, requestJSON []byte) error {
 	key, err := jobRequestKey(jobID)
 	if err != nil {
 		return err
 	}
+
 	var request map[string]json.RawMessage
 	if err := json.Unmarshal(requestJSON, &request); err != nil || request == nil {
 		return fmt.Errorf("cannot store invalid original request JSON")
 	}
+
 	if string(request["schemaVersion"]) != `"1.4"` ||
 		len(request["forwardingPlane"]) == 0 ||
 		string(request["forwardingPlane"]) == "null" {
 		return fmt.Errorf("cannot store request without v1.4 forwarding-plane context")
 	}
+
 	if err := snapshotWrite(append([]byte(nil), requestJSON...), key); err != nil {
 		return fmt.Errorf("save original request for Manager job: %w", err)
 	}
+
 	return nil
 }
 
-func loadJobRequest(jobID string) ([]byte, error) {
+func loadSubmittedRequest(jobID string) ([]byte, error) {
 	key, err := jobRequestKey(jobID)
 	if err != nil {
 		return nil, err
 	}
+
 	requestJSON, err := snapshotRead(key)
 	if err != nil {
 		return nil, fmt.Errorf("load original request for Manager job: %w", err)
 	}
+
 	var request map[string]json.RawMessage
 	if err := json.Unmarshal(requestJSON, &request); err != nil || request == nil ||
 		string(request["schemaVersion"]) != `"1.4"` ||
@@ -105,5 +109,6 @@ func loadJobRequest(jobID string) ([]byte, error) {
 		string(request["forwardingPlane"]) == "null" {
 		return nil, fmt.Errorf("stored original request is missing or invalid")
 	}
+
 	return append([]byte(nil), requestJSON...), nil
 }

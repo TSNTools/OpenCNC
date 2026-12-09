@@ -57,12 +57,12 @@ func extractFpmFromRequest(
 
 // what the optimizer was originally asked to optimize.
 func loadResponseValidationContext(jobID string) (*responseValidationContext, error) {
-	requestJSON, err := loadJobRequest(jobID)
+	requestJSON, err := loadSubmittedRequest(jobID)
 	if err != nil {
 		return nil, fmt.Errorf("response validation original request: %w", err)
 	}
 
-	originalFPM, err := loadSnapshotForJob(jobID)
+	originalFPM, err := loadNativeFPMForJob(jobID)
 	if err != nil {
 		return nil, fmt.Errorf("response validation preserved snapshot: %w", err)
 	}

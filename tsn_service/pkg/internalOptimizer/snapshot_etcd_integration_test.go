@@ -52,11 +52,11 @@ func TestB8RealEtcdSnapshotRoundTrip(t *testing.T) {
 	}
 
 	jobID := "b8-test-" + snapshotID
-	if err := saveJobSnapshotLink(jobID, snapshotID); err != nil {
+	if err := linkJobToNativeFPM(jobID, snapshotID); err != nil {
 		t.Fatal(err)
 	}
 
-	restoredByJob, err := loadSnapshotForJob(jobID)
+	restoredByJob, err := loadNativeFPMForJob(jobID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestB8RealEtcdSnapshotSurvivesRestart(t *testing.T) {
 		t.Fatal("snapshot content changed after restart")
 	}
 
-	restoredByJob, err := loadSnapshotForJob(jobID)
+	restoredByJob, err := loadNativeFPMForJob(jobID)
 	if err != nil {
 		t.Fatal(err)
 	}

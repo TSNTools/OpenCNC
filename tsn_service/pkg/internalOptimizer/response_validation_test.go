@@ -86,10 +86,10 @@ func saveResponseContextForTest(t *testing.T, jobID string, requestJSON []byte, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveJobSnapshotLink(jobID, snapshotID); err != nil {
+	if err := linkJobToNativeFPM(jobID, snapshotID); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveJobRequest(jobID, requestJSON); err != nil {
+	if err := saveSubmittedRequest(jobID, requestJSON); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -124,7 +124,7 @@ func TestResponseValidationRejectsMissingSnapshot(t *testing.T) {
 
 	jobID := "job-missing-snapshot"
 
-	if err := saveJobRequest(jobID, requestJSON); err != nil {
+	if err := saveSubmittedRequest(jobID, requestJSON); err != nil {
 		t.Fatal(err)
 	}
 

@@ -31,12 +31,12 @@ func TestJobSnapshotMapping(t *testing.T) {
 	// Step 2: Associate it with Manager's job ID.
 	jobID := "job-test-123"
 
-	if err := saveJobSnapshotLink(jobID, snapshotID); err != nil {
+	if err := linkJobToNativeFPM(jobID, snapshotID); err != nil {
 		t.Fatal(err)
 	}
 
 	// Step 3: Retrieve original model using job ID.
-	restored, err := loadSnapshotForJob(jobID)
+	restored, err := loadNativeFPMForJob(jobID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestJobSnapshotMapping(t *testing.T) {
 	}
 
 	// Step 4: Unknown jobs must not retrieve a snapshot.
-	if _, err := loadSnapshotForJob("unknown-job"); err == nil {
+	if _, err := loadNativeFPMForJob("unknown-job"); err == nil {
 		t.Fatal("expected error for unknown job")
 	}
 }
@@ -56,12 +56,12 @@ func TestJobRequestRoundTripPreservesExactBytes(t *testing.T) {
 	useFakeSnapshotStore(t)
 	requestJSON := []byte(`{ "schemaVersion":"1.4", "forwardingPlane":{"topology":{"nodes":[]}} }`)
 	original := append([]byte(nil), requestJSON...)
-	if err := saveJobRequest("job-test-123", requestJSON); err != nil {
+	if err := saveSubmittedRequest("job-test-123", requestJSON); err != nil {
 		t.Fatal(err)
 	}
 	// Mutating the caller's buffer must not change the stored request.
 	requestJSON[0] = 'x'
-	loaded, err := loadJobRequest("job-test-123")
+	loaded, err := loadSubmittedRequest("job-test-123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestJobRequestRoundTripPreservesExactBytes(t *testing.T) {
 	}
 	// Mutating the returned buffer must not modify the stored request either.
 	loaded[0] = 'x'
-	loadedAgain, err := loadJobRequest("job-test-123")
+	loadedAgain, err := loadSubmittedRequest("job-test-123")
 	if err != nil || !bytes.Equal(loadedAgain, original) {
 		t.Fatalf("stored request was not preserved: %v", err)
 	}
@@ -91,12 +91,12 @@ func TestJobRequestRejectsMissingOrInvalidContext(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := saveJobRequest(tc.job, []byte(tc.body)); err == nil {
+			if err := saveSubmittedRequest(tc.job, []byte(tc.body)); err == nil {
 				t.Fatal("expected request storage to reject missing or invalid context")
 			}
 		})
 	}
-	if _, err := loadJobRequest("unknown-job"); err == nil || !strings.Contains(err.Error(), "load original request") {
+	if _, err := loadSubmittedRequest("unknown-job"); err == nil || !strings.Contains(err.Error(), "load original request") {
 		t.Fatalf("unknown job must fail closed, got: %v", err)
 	}
 }
@@ -124,17 +124,17 @@ func TestMultipleJobContextAssociations(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := saveJobSnapshotLink(jobID, snapshotID); err != nil {
+		if err := linkJobToNativeFPM(jobID, snapshotID); err != nil {
 			t.Fatal(err)
 		}
 
-		if err := saveJobRequest(jobID, requestJSON); err != nil {
+		if err := saveSubmittedRequest(jobID, requestJSON); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	for _, jobID := range []string{"job-1", "job-2"} {
-		restored, err := loadSnapshotForJob(jobID)
+		restored, err := loadNativeFPMForJob(jobID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,7 +143,7 @@ func TestMultipleJobContextAssociations(t *testing.T) {
 			t.Fatalf("incorrect snapshot for job %s", jobID)
 		}
 
-		requestJSON, err := loadJobRequest(jobID)
+		requestJSON, err := loadSubmittedRequest(jobID)
 		if err != nil {
 			t.Fatal(err)
 		}

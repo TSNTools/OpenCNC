@@ -90,7 +90,7 @@ func TestLiveManagerSubmission(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	restored, err := loadSnapshotForJob(receipt.JobID)
+	restored, err := loadNativeFPMForJob(receipt.JobID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,14 +462,14 @@ func runLiveManagerCBSFullWorkflow(t *testing.T, realEtcd bool) {
 	if jobID == "" {
 		t.Fatal("production workflow did not save a request linked to a Manager job")
 	}
-	requestJSON, err := loadJobRequest(jobID)
+	requestJSON, err := loadSubmittedRequest(jobID)
 	if err != nil || len(requestJSON) == 0 {
 		t.Fatalf("original submitted request not preserved for job %s: %v", jobID, err)
 	}
 	if !bytes.Equal(requestJSON, expectedRequestJSON) {
 		t.Fatal("stored request differs from the exact bytes expected for this CNC input")
 	}
-	preserved, err := loadSnapshotForJob(jobID)
+	preserved, err := loadNativeFPMForJob(jobID)
 	if err != nil || !proto.Equal(preserved, before) {
 		t.Fatalf("original native model snapshot missing or altered for job %s: %v", jobID, err)
 	}

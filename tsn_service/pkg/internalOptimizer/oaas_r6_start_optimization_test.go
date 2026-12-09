@@ -106,7 +106,7 @@ func TestR6StartOptimizationRealEtcd(t *testing.T) {
 	if jobID == "" {
 		t.Fatal("missing Manager job ID")
 	}
-	preserved, err := loadSnapshotForJob(jobID)
+	preserved, err := loadNativeFPMForJob(jobID)
 	if err != nil || !proto.Equal(preserved, before) {
 		t.Fatalf("original FPM snapshot missing or modified: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestR6StartOptimizationRealEtcd(t *testing.T) {
 		t.Fatal("StartOptimization unexpectedly modified the CNC store's baseline FPM")
 	}
 
-	requestJSON, err := loadJobRequest(jobID)
+	requestJSON, err := loadSubmittedRequest(jobID)
 	if err != nil {
 		t.Fatalf("read original Manager request: %v", err)
 	}

@@ -91,13 +91,13 @@ func submitJob(
 		)
 	}
 	started = time.Now()
-	if err := saveJobSnapshotLink(receipt.JobID, snapshotID); err != nil {
+	if err := linkJobToNativeFPM(receipt.JobID, snapshotID); err != nil {
 		timings.recordStageTiming("oaas_job_bookkeeping_ms", started, false)
 		return nil, snapshotID, fmt.Errorf("job snapshot mapping: %w", err)
 	}
 
 	// Store the exact JSON submitted to the Manager for later validation.
-	if err := saveJobRequest(receipt.JobID, requestJSON); err != nil {
+	if err := saveSubmittedRequest(receipt.JobID, requestJSON); err != nil {
 		timings.recordStageTiming("oaas_job_bookkeeping_ms", started, false)
 		return nil, snapshotID, fmt.Errorf("job request mapping: %w", err)
 	}
