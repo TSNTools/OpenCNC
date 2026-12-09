@@ -30,18 +30,9 @@ type validatedOptimizationResult struct {
 	Validation      *tsncontracts.ResponseValidationReport
 }
 
-// Extract the baseline from the exact submitted request.
-// The original FPM is associated with the request through
-// the Manager job ID. Snapshot storage is assumed trusted.
-func contractBaselineForJob(
+func extractFpmFromRequest(
 	requestJSON []byte,
-	original *forwardingplane.ForwardingPlaneModel,
 ) ([]byte, error) {
-	if original == nil {
-		return nil, fmt.Errorf(
-			"preserved native forwarding-plane model is required",
-		)
-	}
 
 	var request struct {
 		SchemaVersion   string          `json:"schemaVersion"`
@@ -64,19 +55,6 @@ func contractBaselineForJob(
 	return append([]byte(nil), request.ForwardingPlane...), nil
 }
 
-func validateRetrievedOptimizerPayload(
-	jobID string,
-	optimizerJSON []byte,
-) (*validatedOptimizationResult, error) {
-
-	validationContext, err := loadResponseValidationContext(jobID)
-	if err != nil {
-		return nil, err
-	}
-
-	return validateOptimizerPayload(optimizerJSON, validationContext)
-}
-
 // what the optimizer was originally asked to optimize.
 func loadResponseValidationContext(jobID string) (*responseValidationContext, error) {
 	requestJSON, err := loadJobRequest(jobID)
@@ -84,23 +62,30 @@ func loadResponseValidationContext(jobID string) (*responseValidationContext, er
 		return nil, fmt.Errorf("response validation original request: %w", err)
 	}
 
-	original, err := loadSnapshotForJob(jobID)
+	originalFPM, err := loadSnapshotForJob(jobID)
 	if err != nil {
 		return nil, fmt.Errorf("response validation preserved snapshot: %w", err)
 	}
 
-	baselineJSON, err := contractBaselineForJob(requestJSON, original)
+	if originalFPM == nil {
+		return nil, fmt.Errorf(
+			"preserved native forwarding-plane model is required",
+		)
+	}
+
+	baselineJSON, err := extractFpmFromRequest(requestJSON)
 	if err != nil {
 		return nil, fmt.Errorf("response validation baseline: %w", err)
 	}
 
 	return &responseValidationContext{
 		JobID:        jobID,
-		Original:     original,
+		Original:     originalFPM,
 		RequestJSON:  requestJSON,
 		BaselineJSON: baselineJSON,
 	}, nil
 }
+
 func validateOptimizerPayload(
 	optimizerJSON []byte,
 	validationContext *responseValidationContext,
