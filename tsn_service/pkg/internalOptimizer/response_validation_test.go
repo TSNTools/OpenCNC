@@ -249,6 +249,8 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 		"oaas_result_parse_ms",
 		"oaas_preserved_data_load_ms",
 		"oaas_shared_response_validation_ms",
+		"oaas_native_validation_ms",
+		"oaas_native_prepare_ms",
 		"oaas_fpm_apply_ms",
 	}
 
@@ -281,7 +283,8 @@ func TestResponseFailureClassification(t *testing.T) {
 		schema       string
 		includeError bool
 		wantError    bool
-		wantFallback bool
+		wantOptimizerFailure bool
+		wantSharedFailure    bool
 	}{
 		{
 			name:   "successful response",
@@ -293,7 +296,7 @@ func TestResponseFailureClassification(t *testing.T) {
 			status:       "noSolutionFound",
 			schema:       "1.3",
 			wantError:    true,
-			wantFallback: true,
+			wantOptimizerFailure: true,
 		},
 		{
 			name:         "optimizer failed",
@@ -301,19 +304,21 @@ func TestResponseFailureClassification(t *testing.T) {
 			schema:       "1.3",
 			includeError: true,
 			wantError:    true,
-			wantFallback: true,
+			wantOptimizerFailure: true,
 		},
 		{
 			name:      "failed without error details",
 			status:    "failed",
 			schema:    "1.3",
 			wantError: true,
+			wantSharedFailure: true,
 		},
 		{
 			name:      "invalid schema version",
 			status:    "noSolutionFound",
 			schema:    "2.0",
 			wantError: true,
+			wantSharedFailure: true,
 		},
 	}
 
@@ -365,8 +370,11 @@ func TestResponseFailureClassification(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			if errors.Is(err, errOptimizerUnsuccessful) != tc.wantFallback {
-				t.Fatalf("incorrect fallback classification: %v", err)
+			if errors.Is(err, errOptimizerUnsuccessful) != tc.wantOptimizerFailure {
+				t.Fatalf("incorrect optimizer failure classification: %v", err)
+			}
+			if errors.Is(err, errSharedResponseValidation) != tc.wantSharedFailure {
+				t.Fatalf("incorrect shared validation failure classification: %v", err)
 			}
 
 			if tc.wantError && validated != nil {
