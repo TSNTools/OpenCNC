@@ -22,14 +22,12 @@ func baselinePCPTestFPM() *forwardingplane.ForwardingPlaneModel {
 	return original
 }
 func TestBaselinePreservesSubmittedForwardingPlane(t *testing.T) {
-	original := &forwardingplane.ForwardingPlaneModel{}
-
 	expected := []byte(`{"topology":{"nodes":[]},"streams":[]}`)
 
 	request := []byte(`{"schemaVersion":"1.4","forwardingPlane":` +
 		string(expected) + `}`)
 
-	baseline, err := contractBaselineForJob(request, original)
+	baseline, err := extractFpmFromRequest(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +37,10 @@ func TestBaselinePreservesSubmittedForwardingPlane(t *testing.T) {
 	}
 }
 
-func TestBaselineRejectsNilSnapshot(t *testing.T) {
-	request := []byte(`{"schemaVersion":"1.4","forwardingPlane":{}}`)
+func TestBaselineRejectsMissingForwardingPlane(t *testing.T) {
+	request := []byte(`{"schemaVersion":"1.4"}`)
 
-	if _, err := contractBaselineForJob(request, nil); err == nil {
-		t.Fatal("expected error for missing snapshot")
+	if _, err := extractFpmFromRequest(request); err == nil {
+		t.Fatal("expected error for missing forwarding plane")
 	}
 }

@@ -100,7 +100,11 @@ func TestResponseValidationUsesStoredRequestAndPreservedModel(t *testing.T) {
 	saveResponseContextForTest(t, "job-validated", requestJSON, fpm)
 
 	originalCopy := proto.Clone(fpm)
-	validated, err := validateRetrievedOptimizerPayload("job-validated", []byte(successfulNoChangeCBSResponse))
+	validationContext, err := loadResponseValidationContext("job-validated")
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload([]byte(successfulNoChangeCBSResponse), validationContext)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,12 +128,8 @@ func TestResponseValidationRejectsMissingSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	validated, err := validateRetrievedOptimizerPayload(
-		jobID,
-		[]byte(successfulNoChangeCBSResponse),
-	)
-
-	if err == nil || validated != nil ||
+	validationContext, err := loadResponseValidationContext(jobID)
+	if err == nil || validationContext != nil ||
 		!strings.Contains(err.Error(), "preserved snapshot") {
 		t.Fatalf("missing snapshot must be rejected, got %v", err)
 	}
@@ -141,7 +141,11 @@ func TestResponseValidationRejectsInvalidSchema(t *testing.T) {
 	saveResponseContextForTest(t, "job-bad-response", requestJSON, fpm)
 
 	invalid := strings.Replace(successfulNoChangeCBSResponse, `"schemaVersion":"1.3"`, `"schemaVersion":"2.0"`, 1)
-	validated, err := validateRetrievedOptimizerPayload("job-bad-response", []byte(invalid))
+	validationContext, err := loadResponseValidationContext("job-bad-response")
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload([]byte(invalid), validationContext)
 	if err == nil || validated != nil {
 		t.Fatalf("schema-violating optimizer result must be rejected, got %v", err)
 	}
@@ -179,7 +183,11 @@ func TestResponseValidationRejectsCBSQueueMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	validated, err := validateRetrievedOptimizerPayload("job-queue-mismatch", responseJSON)
+	validationContext, err := loadResponseValidationContext("job-queue-mismatch")
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload(responseJSON, validationContext)
 	if err == nil || validated != nil || !strings.Contains(err.Error(), "egressQueueId") {
 		t.Fatalf("shared semantic validation must reject mismatched CBS queue, got %v", err)
 	}
@@ -187,20 +195,28 @@ func TestResponseValidationRejectsCBSQueueMismatch(t *testing.T) {
 
 func TestResponseValidationRejectsMissingStoredContext(t *testing.T) {
 	useFakeSnapshotStore(t)
-	validated, err := validateRetrievedOptimizerPayload("missing-job", []byte(successfulNoChangeCBSResponse))
-	if err == nil || validated != nil || !strings.Contains(err.Error(), "original request") {
+	validationContext, err := loadResponseValidationContext("missing-job")
+	if err == nil || validationContext != nil || !strings.Contains(err.Error(), "original request") {
 		t.Fatalf("missing request must prevent result validation, got %v", err)
 	}
 }
 
 func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 	useFakeSnapshotStore(t)
-	requestJSON, fpm := originalRequestAndSnapshotForResponseTest(t)
-	saveResponseContextForTest(t, "job-mock-1", requestJSON, fpm)
+	_, fpm := originalRequestAndSnapshotForResponseTest(t)
+	task := integrationFixtureTask(t)
+	before := proto.Clone(fpm)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/api/v1/jobs":
+			if r.Method != http.MethodPost {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"jobId":"job-mock-1","status":"QUEUED"}`))
 		case "/api/v1/jobs/job-mock-1":
 			_, _ = w.Write([]byte(`{"jobId":"job-mock-1","status":"COMPLETED"}`))
 		case "/api/v1/jobs/job-mock-1/result":
@@ -214,21 +230,26 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 
 	timings := &oaasTimingRecorder{}
 
-	validated, err := waitAndValidateOptimizationResultWithTimings(
-		context.Background(), "job-mock-1", timings,
-	)
+	updated, err := executeJob(context.Background(), task, fpm, nil, timings)
 	if err != nil {
-		t.Fatalf("mock retrieval + validation failed: %v", err)
+		t.Fatalf("mock optimization job failed: %v", err)
 	}
-	if validated == nil || validated.Validation == nil || validated.Validation.Applicable {
-		t.Fatalf("expected validated no-op result, got %+v", validated)
+	if updated == nil || updated == fpm || !proto.Equal(updated, before) || !proto.Equal(fpm, before) {
+		t.Fatal("validated no-op must return an unchanged copy of the preserved model")
 	}
 	expectedMetrics := []string{
+		"oaas_request_build_ms",
+		"oaas_request_validation_ms",
+		"oaas_snapshot_ms",
+		"oaas_submission_ms",
+		"oaas_ack_parse_ms",
+		"oaas_job_bookkeeping_ms",
 		"oaas_wait_ms",
 		"oaas_result_retrieve_ms",
 		"oaas_result_parse_ms",
 		"oaas_response_context_ms",
 		"oaas_response_validation_ms",
+		"oaas_fpm_apply_ms",
 	}
 
 	if len(timings.samples) != len(expectedMetrics) {
@@ -334,9 +355,11 @@ func TestResponseFailureClassification(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			validated, err := validateRetrievedOptimizerPayload(
-				jobID, payload,
-			)
+			validationContext, err := loadResponseValidationContext(jobID)
+			if err != nil {
+				t.Fatalf("load response validation context: %v", err)
+			}
+			validated, err := validateOptimizerPayload(payload, validationContext)
 
 			if (err != nil) != tc.wantError {
 				t.Fatalf("unexpected error: %v", err)

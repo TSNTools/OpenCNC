@@ -144,7 +144,11 @@ func TestBoundaryRealSharedValidationThenNativeGeneratedRoute(t *testing.T) {
 	const jobID = "job-boundary-route-only"
 	saveResponseContextForTest(t, jobID, request, original)
 
-	validated, err := validateRetrievedOptimizerPayload(jobID, boundaryResponse(t, original, path, false))
+	validationContext, err := loadResponseValidationContext(jobID)
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload(boundaryResponse(t, original, path, false), validationContext)
 	if err != nil {
 		t.Fatalf("actual shared v1.0.0 validation rejected generated route: %v", err)
 	}
@@ -192,7 +196,11 @@ func TestBoundaryRealSharedValidationThenCombinedCBSAndRoute(t *testing.T) {
 	before := proto.Clone(original)
 	const jobID = "job-boundary-cbs-route"
 	saveResponseContextForTest(t, jobID, request, original)
-	validated, err := validateRetrievedOptimizerPayload(jobID, boundaryResponse(t, original, path, true))
+	validationContext, err := loadResponseValidationContext(jobID)
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload(boundaryResponse(t, original, path, true), validationContext)
 	if err != nil {
 		t.Fatalf("actual shared validation rejected combined response: %v", err)
 	}
@@ -221,7 +229,11 @@ func TestBoundaryRealSharedValidationRejectsBrokenRouteBeforeApplication(t *test
 	const jobID = "job-boundary-invalid-route"
 	saveResponseContextForTest(t, jobID, request, original)
 	path[0]["ingressPortId"] = "nonexistent-port"
-	validated, err := validateRetrievedOptimizerPayload(jobID, boundaryResponse(t, original, path, false))
+	validationContext, err := loadResponseValidationContext(jobID)
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload(boundaryResponse(t, original, path, false), validationContext)
 	if err == nil || validated != nil || !strings.Contains(err.Error(), "Route segment") {
 		t.Fatalf("invalid route must fail shared validation before native apply: validated=%v, err=%v", validated, err)
 	}
@@ -235,7 +247,11 @@ func TestBoundaryRealSharedValidationRejectsMissingRouteNoOp(t *testing.T) {
 	request, original, _ := boundaryRequestAndOriginal(t)
 	const jobID = "job-boundary-missing-route"
 	saveResponseContextForTest(t, jobID, request, original)
-	validated, err := validateRetrievedOptimizerPayload(jobID, []byte(successfulNoChangeCBSResponse))
+	validationContext, err := loadResponseValidationContext(jobID)
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload([]byte(successfulNoChangeCBSResponse), validationContext)
 	if err == nil || validated != nil || !strings.Contains(err.Error(), "Missing optimize-route") {
 		t.Fatalf("successful no-op must not skip missing generated route: validated=%v, err=%v", validated, err)
 	}
@@ -349,9 +365,11 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
     }`
 
 	// Actual shared contract validation.
-	validated, err := validateRetrievedOptimizerPayload(
-		jobID, []byte(payload),
-	)
+	validationContext, err := loadResponseValidationContext(jobID)
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload([]byte(payload), validationContext)
 	if err != nil {
 		t.Fatalf("shared TAS validation failed: %v", err)
 	}
@@ -514,10 +532,11 @@ func TestBoundaryRouteReplacementAuthorization(t *testing.T) {
 			jobID := "job-route-replacement-" + routing
 			saveResponseContextForTest(t, jobID, request, original)
 
-			validated, err := validateRetrievedOptimizerPayload(
-				jobID,
-				boundaryResponse(t, original, path, false),
-			)
+			validationContext, err := loadResponseValidationContext(jobID)
+			if err != nil {
+				t.Fatalf("load response validation context: %v", err)
+			}
+			validated, err := validateOptimizerPayload(boundaryResponse(t, original, path, false), validationContext)
 
 			if routing == "fixed" {
 				if err == nil || validated != nil ||

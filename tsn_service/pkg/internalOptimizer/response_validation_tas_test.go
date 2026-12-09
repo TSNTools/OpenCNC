@@ -265,9 +265,11 @@ func TestTASResponseValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			validated, err := validateRetrievedOptimizerPayload(
-				jobID, payload,
-			)
+			validationContext, err := loadResponseValidationContext(jobID)
+			if err != nil {
+				t.Fatalf("load response validation context: %v", err)
+			}
+			validated, err := validateOptimizerPayload(payload, validationContext)
 			if err != nil {
 				t.Fatalf("TAS response validation failed: %v", err)
 			}
@@ -316,9 +318,11 @@ func TestTASResponseValidationRejectsInvalidGCL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	validated, err := validateRetrievedOptimizerPayload(
-		"job-invalid-gcl", payload,
-	)
+	validationContext, err := loadResponseValidationContext("job-invalid-gcl")
+	if err != nil {
+		t.Fatalf("load response validation context: %v", err)
+	}
+	validated, err := validateOptimizerPayload(payload, validationContext)
 
 	if err == nil || validated != nil {
 		t.Fatal("invalid GCL must be rejected")
