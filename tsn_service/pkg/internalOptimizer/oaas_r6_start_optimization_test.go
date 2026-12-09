@@ -1,9 +1,11 @@
 package internalOptimizer
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -169,7 +171,7 @@ func TestR6StartOptimizationRealEtcd(t *testing.T) {
 	}
 
 	t.Logf("R6 StartOptimization selected CBS; completed job %s; returned updated FPM", jobID)
-	t.Log("Check the console for all 12 oaas_*_ms metrics (asynchronous stdout mirroring; not a Kafka delivery check)")
+	t.Log("Check the console for all expected oaas_*_ms metrics (asynchronous stdout mirroring; not a Kafka delivery check)")
 	t.Log("NOT TESTED: real GUI ADD_STREAM/CNC notification, CBS reconfiguration, independent hardware feasibility or deployment")
 }
 
@@ -339,15 +341,15 @@ func TestStartOptimizationDefaultScheduleFallback(t *testing.T) {
 	before := proto.Clone(original)
 
 	tests := []struct {
-		name      string
-		status    string
-		schema    string
-		wantError bool
+		name       string
+		status     string
+		schema     string
+		wantReason string
 	}{
-		{"success", "success", "1.3", false},
-		{"no_solution", "noSolutionFound", "1.3", false},
-		{"optimizer_failed", "failed", "1.3", false},
-		{"invalid_response", "noSolutionFound", "2.0", true},
+		{"success", "success", "1.3", ""},
+		{"no_solution", "noSolutionFound", "1.3", "did not find a solution"},
+		{"optimizer_failed", "failed", "1.3", "reported a failure"},
+		{"invalid_response", "noSolutionFound", "2.0", "shared response validation failed"},
 	}
 
 	for _, tc := range tests {
@@ -440,28 +442,27 @@ func TestStartOptimizationDefaultScheduleFallback(t *testing.T) {
 			)
 			defer cancel()
 
-			returned, err := StartOptimization(
-				ctx, nil, task, nil,
-			)
+			var messages bytes.Buffer
+			previousWriter := log.Writer()
+			log.SetOutput(&messages)
+			t.Cleanup(func() { log.SetOutput(previousWriter) })
 
-			if tc.wantError {
-				if err == nil || returned != nil {
-					t.Fatal("invalid response must not return an FPM")
+			returned, err := StartOptimization(ctx, nil, task, nil)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if returned == nil || !proto.Equal(returned, before) {
+				t.Fatal("expected unchanged FPM with default schedule")
+			}
+			logged := messages.String()
+			if tc.wantReason == "" {
+				if strings.Contains(logged, "default schedule fallback succeeded") {
+					t.Fatal("successful optimization must not use fallback")
 				}
-
-				if !strings.Contains(
-					err.Error(), "shared optimizer response validation",
-				) {
-					t.Fatalf("unexpected error: %v", err)
-				}
-			} else {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
-				}
-
-				if returned == nil || !proto.Equal(returned, before) {
-					t.Fatal("expected original FPM with default schedule")
-				}
+			} else if !strings.Contains(logged, tc.wantReason) ||
+				!strings.Contains(logged, "default schedule fallback succeeded") ||
+				!strings.Contains(logged, "not an optimized result") {
+				t.Fatalf("expected fallback reason and successful fallback outcome: %s", logged)
 			}
 
 			stored := createForwardingPlaneModel(ctx, nil)
