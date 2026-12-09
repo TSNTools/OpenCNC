@@ -69,10 +69,10 @@ func nativeStreamChanges(result map[string]any) []any {
 	return result["solution"].(map[string]any)["changes"].(map[string]any)["streams"].([]any)
 }
 
-func TestApplyValidatedOptimizerResponseGeneratedPathOnlyPreservesAllOtherFields(t *testing.T) {
+func TestNativeResponseApplicationGeneratedPathOnlyPreservesAllOtherFields(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	before := proto.Clone(original)
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, nativeGeneratedRouteFixture))
+	got, err := applyResponseForTest(validatedFixture(original, true, nativeGeneratedRouteFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,11 +94,11 @@ func TestApplyValidatedOptimizerResponseGeneratedPathOnlyPreservesAllOtherFields
 
 // Existing configurations may omit their repeated identity. Inserting a
 // generated route must not silently change other saved native fields.
-func TestApplyValidatedOptimizerResponseGeneratedPathPreservesAbsentConfigurationStreamID(t *testing.T) {
+func TestNativeResponseApplicationGeneratedPathPreservesAbsentConfigurationStreamID(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	original.Streams[0].Configuration.StreamId = nil
 	before := proto.Clone(original)
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, nativeGeneratedRouteFixture))
+	got, err := applyResponseForTest(validatedFixture(original, true, nativeGeneratedRouteFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestApplyValidatedOptimizerResponseGeneratedPathPreservesAbsentConfiguratio
 	}
 }
 
-func TestApplyValidatedOptimizerResponseCombinedCBSAndGeneratedPath(t *testing.T) {
+func TestNativeResponseApplicationCombinedCBSAndGeneratedPath(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	before := proto.Clone(original)
 	var combined map[string]any
@@ -132,7 +132,7 @@ func TestApplyValidatedOptimizerResponseCombinedCBSAndGeneratedPath(t *testing.T
 		t.Fatal(err)
 	}
 
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, string(payload)))
+	got, err := applyResponseForTest(validatedFixture(original, true, string(payload)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,11 +150,11 @@ func TestApplyValidatedOptimizerResponseCombinedCBSAndGeneratedPath(t *testing.T
 	}
 }
 
-func TestApplyValidatedOptimizerResponseGeneratedPathCreatesMissingConfiguration(t *testing.T) {
+func TestNativeResponseApplicationGeneratedPathCreatesMissingConfiguration(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	original.Streams[0].Configuration = nil
 	before := proto.Clone(original)
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, nativeGeneratedRouteFixture))
+	got, err := applyResponseForTest(validatedFixture(original, true, nativeGeneratedRouteFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,18 +168,18 @@ func TestApplyValidatedOptimizerResponseGeneratedPathCreatesMissingConfiguration
 	}
 }
 
-func TestApplyValidatedOptimizerResponseGeneratedPathWithEmptyCBSSection(t *testing.T) {
+func TestNativeResponseApplicationGeneratedPathWithEmptyCBSSection(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	payload := nativeModifyRoutePayload(t, func(result map[string]any) {
 		result["solution"].(map[string]any)["changes"].(map[string]any)["configuration"] = map[string]any{}
 	})
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, payload))
+	got, err := applyResponseForTest(validatedFixture(original, true, payload))
 	if err != nil || got == nil || len(got.Streams[0].GetConfiguration().GetPath()) != 1 {
 		t.Fatalf("empty CBS section with a valid path should be supported: model=%v err=%v", got, err)
 	}
 }
 
-func TestApplyValidatedOptimizerResponseRejectsInvalidGeneratedPathWithoutMutation(t *testing.T) {
+func TestNativeResponseApplicationRejectsInvalidGeneratedPathWithoutMutation(t *testing.T) {
 	cases := []struct {
 		name           string
 		alter          func(map[string]any)
@@ -188,18 +188,18 @@ func TestApplyValidatedOptimizerResponseRejectsInvalidGeneratedPathWithoutMutati
 	}{
 		{"unknown stream", func(result map[string]any) {
 			nativeStreamChanges(result)[0].(map[string]any)["streamId"].(map[string]any)["uniqueId"] = 88
-		}, nil, "unknown original stream"},
+		}, nil, "unknown native stream"},
 		{"duplicate update", func(result map[string]any) {
 			changes := result["solution"].(map[string]any)["changes"].(map[string]any)
 			entry := nativeStreamChanges(result)[0]
 			changes["streams"] = []any{entry, entry}
-		}, nil, "duplicate route update"},
+		}, nil, "duplicate stream update"},
 		{"missing uniqueId", func(result map[string]any) {
 			delete(nativeStreamChanges(result)[0].(map[string]any)["streamId"].(map[string]any), "uniqueId")
-		}, nil, "requires composite streamId"},
+		}, nil, "missing stream identity"},
 		{"empty path", func(result map[string]any) {
 			nativeStreamChanges(result)[0].(map[string]any)["configuration"].(map[string]any)["path"] = []any{}
-		}, nil, "path clearing is not supported"},
+		}, nil, "no supported stream configuration changes"},
 		{"empty path with offset", func(result map[string]any) {
 			cfg := nativeStreamChanges(result)[0].(map[string]any)["configuration"].(map[string]any)
 			cfg["path"] = []any{}
@@ -208,7 +208,7 @@ func TestApplyValidatedOptimizerResponseRejectsInvalidGeneratedPathWithoutMutati
 		{"wrong hop number", func(result map[string]any) {
 			hops := nativeStreamChanges(result)[0].(map[string]any)["configuration"].(map[string]any)["path"].([]any)
 			hops[0].(map[string]any)["hopNumber"] = 5
-		}, nil, "invalid hop"},
+		}, nil, "invalid stream hop"},
 		{"unsupported stream field", func(result map[string]any) {
 			nativeStreamChanges(result)[0].(map[string]any)["definition"] = map[string]any{"trafficClassId": "OTHER"}
 		}, nil, "unknown field"},
@@ -218,10 +218,10 @@ func TestApplyValidatedOptimizerResponseRejectsInvalidGeneratedPathWithoutMutati
 
 		{"configuration stream identity mismatch", nil, func(original *forwardingplane.ForwardingPlaneModel) {
 			original.Streams[0].Configuration.StreamId.UniqueId = 99
-		}, "configuration identity differs"},
+		}, "native stream identity mismatch"},
 		{"duplicate original identity", nil, func(original *forwardingplane.ForwardingPlaneModel) {
 			original.Streams = append(original.Streams, proto.Clone(original.Streams[0]).(*forwardingplane.StreamModel))
-		}, "duplicate original stream identity"},
+		}, "duplicate native stream"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -234,7 +234,7 @@ func TestApplyValidatedOptimizerResponseRejectsInvalidGeneratedPathWithoutMutati
 				payload = nativeModifyRoutePayload(t, tc.alter)
 			}
 			before := proto.Clone(original)
-			got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, payload))
+			got, err := applyResponseForTest(validatedFixture(original, true, payload))
 			if err == nil || got != nil || !strings.Contains(err.Error(), tc.expect) {
 				t.Fatalf("expected rejection containing %q; model=%v err=%v", tc.expect, got, err)
 			}
@@ -245,7 +245,7 @@ func TestApplyValidatedOptimizerResponseRejectsInvalidGeneratedPathWithoutMutati
 	}
 }
 
-func TestApplyValidatedOptimizerResponseAtomicOnBadCBSAfterGoodRoute(t *testing.T) {
+func TestNativeResponseApplicationAtomicOnBadCBSAfterGoodRoute(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	before := proto.Clone(original)
 	var combined map[string]any
@@ -264,7 +264,7 @@ func TestApplyValidatedOptimizerResponseAtomicOnBadCBSAfterGoodRoute(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, string(payload)))
+	got, err := applyResponseForTest(validatedFixture(original, true, string(payload)))
 	if err == nil || got != nil || !strings.Contains(err.Error(), "unknown physical node") {
 		t.Fatalf("failed CBS delta after valid route must reject full result: model=%v err=%v", got, err)
 	}
@@ -275,11 +275,11 @@ func TestApplyValidatedOptimizerResponseAtomicOnBadCBSAfterGoodRoute(t *testing.
 
 // Initial configuration may have a topology without a topology-config object.
 // A validated generated route only changes the stream's path, not CBS queues.
-func TestApplyValidatedOptimizerResponseRouteOnlyWithoutTopologyConfiguration(t *testing.T) {
+func TestNativeResponseApplicationRouteOnlyWithoutTopologyConfiguration(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	original.Configuration = nil
 	before := proto.Clone(original)
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, nativeGeneratedRouteFixture))
+	got, err := applyResponseForTest(validatedFixture(original, true, nativeGeneratedRouteFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,12 +292,12 @@ func TestApplyValidatedOptimizerResponseRouteOnlyWithoutTopologyConfiguration(t 
 	}
 }
 
-func TestApplyValidatedOptimizerResponseStillRejectsCBSQueuesWithoutTopologyConfiguration(t *testing.T) {
+func TestNativeResponseApplicationStillRejectsCBSQueuesWithoutTopologyConfiguration(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	original.Configuration = nil
 	before := proto.Clone(original)
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, cbsUpdateFixture))
-	if err == nil || got != nil || !strings.Contains(err.Error(), "CBS queue updates require preserved topology configuration") {
+	got, err := applyResponseForTest(validatedFixture(original, true, cbsUpdateFixture))
+	if err == nil || got != nil || !strings.Contains(err.Error(), "native topology configuration is missing") {
 		t.Fatalf("CBS update without topology configuration must fail closed: model=%v err=%v", got, err)
 	}
 	if !proto.Equal(original, before) {
@@ -335,7 +335,7 @@ func TestApplyValidatedStreamOffset(t *testing.T) {
         }
     }`
 
-	updated, err := applyValidatedOptimizerResponse(
+	updated, err := applyResponseForTest(
 		validatedFixture(original, true, payload),
 	)
 	if err != nil {
@@ -387,7 +387,7 @@ func TestApplyValidatedNonzeroStreamOffset(t *testing.T) {
         }
     }`
 
-	updated, err := applyValidatedOptimizerResponse(
+	updated, err := applyResponseForTest(
 		validatedFixture(original, true, payload),
 	)
 	if err != nil {
@@ -417,7 +417,7 @@ func TestApplyValidatedPathPreservesExistingOffset(t *testing.T) {
 	before := proto.Clone(original)
 
 	// Apply a path-only response without an offset field.
-	updated, err := applyValidatedOptimizerResponse(
+	updated, err := applyResponseForTest(
 		validatedFixture(original, true, nativeGeneratedRouteFixture),
 	)
 	if err != nil {
@@ -478,7 +478,7 @@ func TestApplyQueueAssignmentsWithStreamPath(t *testing.T) {
 				}
 			})
 
-			updated, err := applyValidatedOptimizerResponse(validatedFixture(original, true, payload))
+			updated, err := applyResponseForTest(validatedFixture(original, true, payload))
 			if !tc.queue {
 				if err == nil || updated != nil ||
 					!strings.Contains(err.Error(), "stale or ambiguous queue assignment") {
