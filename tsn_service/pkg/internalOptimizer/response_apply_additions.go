@@ -68,7 +68,7 @@ func decodeStreamAdditions(
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&additions); err != nil {
-		return nil, fmt.Errorf("decode stream additions: %w", err)
+		return nil, fmt.Errorf("could not decode streamAdditions from the optimizer response: %w", err)
 	}
 
 	return additions, nil
@@ -88,17 +88,17 @@ func prepareStreamAdditions(
 	var prepared []preparedNativeStreamUpdate
 	seen := make(map[*forwardingplane.StreamModel]bool)
 
-	for _, addition := range additions {
+	for i, addition := range additions {
 
 		staged, err := resolveStagedStream(
 			streams, addition.Definition,
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("streamAdditions[%d]: %w", i, err)
 		}
 
 		if seen[staged] {
-			return nil, fmt.Errorf("duplicate staged stream addition")
+			return nil, fmt.Errorf("duplicate staged stream addition at streamAdditions[%d]; this stream has already been included in the response", i)
 		}
 		seen[staged] = true
 
@@ -106,7 +106,7 @@ func prepareStreamAdditions(
 			model, staged, addition.Configuration,
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("streamAdditions[%d], MAC %q, unique ID %d: %w", i, staged.GetDefinition().GetStreamId().GetMacAddress(), staged.GetDefinition().GetStreamId().GetUniqueId(), err)
 		}
 
 		prepared = append(prepared, update)
@@ -124,12 +124,12 @@ func resolveStagedStream(
 	var definition nativeAdditionDefinition
 
 	if err := json.Unmarshal(raw, &definition); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("could not read the returned stream definition as JSON: %w", err)
 	}
 
 	if definition.StreamID == nil ||
 		definition.StreamID.UniqueID == nil {
-		return nil, fmt.Errorf("missing stream identity")
+		return nil, fmt.Errorf("missing stream identity; streamId and uniqueId are required to locate the staged stream")
 	}
 
 	key := nativeStreamKey{
@@ -139,13 +139,13 @@ func resolveStagedStream(
 
 	staged, exists := streams[key]
 	if !exists {
-		return nil, fmt.Errorf("stream %v was not staged", key)
+		return nil, fmt.Errorf("stream MAC %q, unique ID %d was not staged; no matching stream exists in the saved forwarding-plane model", key.MacAddress, key.UniqueID)
 	}
 
 	if err := validateStagedDefinition(
 		staged, definition, key,
 	); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stream MAC %q, unique ID %d: %w", key.MacAddress, key.UniqueID, err)
 	}
 
 	return staged, nil
@@ -161,7 +161,7 @@ func validateStagedDefinition(
 	if definition.TalkerApplicationID != nil ||
 		definition.ListenerApplicationIDs != nil ||
 		definition.IntraClassPriority != nil {
-		return fmt.Errorf("unsupported stream definition fields")
+		return fmt.Errorf("unsupported stream definition fields; this CNC adapter does not support talkerApplicationId, listenerApplicationIds or intraClassPriority in stream additions")
 	}
 
 	original := staged.GetDefinition()
@@ -169,12 +169,12 @@ func validateStagedDefinition(
 	if definition.ID != requestadapter.StreamKey(
 		key.MacAddress, key.UniqueID,
 	) {
-		return fmt.Errorf("stream identity mismatch")
+		return fmt.Errorf("stream identity mismatch; the returned definition ID does not match the expected ID %q", requestadapter.StreamKey(key.MacAddress, key.UniqueID))
 	}
 
 	if definition.TalkerNodeID == "" ||
 		definition.TalkerNodeID != original.GetTalkerNodeId() {
-		return fmt.Errorf("incompatible talker endpoint")
+		return fmt.Errorf("incompatible talker endpoint: received %q, expected the saved talker node %q", definition.TalkerNodeID, original.GetTalkerNodeId())
 	}
 
 	if len(definition.ListenerNodeIDs) != 1 ||
@@ -182,7 +182,7 @@ func validateStagedDefinition(
 			definition.ListenerNodeIDs,
 			original.GetListenerNodeIds(),
 		) {
-		return fmt.Errorf("incompatible or unsupported listener endpoints")
+		return fmt.Errorf("incompatible or unsupported listener endpoints: received %q, saved listeners %q; this adapter requires exactly one unchanged physical listener", definition.ListenerNodeIDs, original.GetListenerNodeIds())
 	}
 
 	if definition.TrafficClassID != nil {
@@ -192,7 +192,7 @@ func validateStagedDefinition(
 			definition.TrafficClassID, &trafficClass,
 		); err != nil ||
 			trafficClass != original.GetTrafficClassId() {
-			return fmt.Errorf("incompatible traffic class")
+			return fmt.Errorf("incompatible traffic class: expected the saved traffic class %q; the returned value is invalid or different", original.GetTrafficClassId())
 		}
 	}
 
@@ -213,7 +213,7 @@ func prepareAdditionConfiguration(
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&update); err != nil {
-		return result, fmt.Errorf("decode addition configuration: %w", err)
+		return result, fmt.Errorf("could not decode the returned staged-stream configuration: %w", err)
 	}
 
 	if err := validateAdditionConfiguration(staged, update); err != nil {
@@ -246,7 +246,7 @@ func validateAdditionConfiguration(
 ) error {
 
 	if len(update.Path) == 0 {
-		return fmt.Errorf("staged stream requires a nonempty path")
+		return fmt.Errorf("staged stream requires a nonempty path; the optimizer must return at least one route hop")
 	}
 
 	current := staged.GetConfiguration()
@@ -256,18 +256,18 @@ func validateAdditionConfiguration(
 		if update.StreamID.UniqueID == nil ||
 			update.StreamID.MacAddress != identity.GetMacAddress() ||
 			*update.StreamID.UniqueID != identity.GetUniqueId() {
-			return fmt.Errorf("configuration stream identity mismatch")
+			return fmt.Errorf("configuration stream identity mismatch; the returned configuration must identify the same stream as its saved definition")
 		}
 	}
 
 	if update.Enabled != nil &&
 		*update.Enabled != current.GetEnabled() {
-		return fmt.Errorf("unsupported enabled change")
+		return fmt.Errorf("unsupported enabled change: received %t, expected the saved enabled state %t", *update.Enabled, current.GetEnabled())
 	}
 
 	if update.PCP != nil && current != nil &&
 		current.Pcp != nil && *current.Pcp != *update.PCP {
-		return fmt.Errorf("conflicting native PCP")
+		return fmt.Errorf("conflicting native PCP: received priority %d, expected the saved priority %d", *update.PCP, *current.Pcp)
 	}
 
 	return nil
