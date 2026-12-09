@@ -84,42 +84,6 @@ func validateRetrievedOptimizerPayload(
 	return validateOptimizerPayload(optimizerJSON, validationContext)
 }
 
-// It validates but DOES NOT apply optimizer changes or return an updated FPM.
-func waitAndValidateOptimizationResult(ctx context.Context, jobID string) (*validatedOptimizationResult, error) {
-	return waitAndValidateOptimizationResultWithTimings(ctx, jobID, nil)
-}
-
-func waitAndValidateOptimizationResultWithTimings(
-	ctx context.Context,
-	jobID string,
-	timings *oaasTimingRecorder,
-) (*validatedOptimizationResult, error) {
-
-	resultJSON, err := waitForCompletedManagerResultWithTimings(
-		ctx, jobID, timings,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("retrieve completed Manager result: %w", err)
-	}
-
-	// Load the saved response validation context.
-	started := time.Now()
-	validationContext, err := loadResponseValidationContext(jobID)
-	timings.recordStageTiming("oaas_response_context_ms", started, err == nil)
-	if err != nil {
-		return nil, err
-	}
-
-	// Validate the optimizer response.
-	started = time.Now()
-	validated, err := validateOptimizerPayload(
-		resultJSON, validationContext,
-	)
-	timings.recordStageTiming("oaas_response_validation_ms", started, err == nil)
-
-	return validated, err
-}
-
 func loadResponseValidationContext(jobID string) (*responseValidationContext, error) {
 	requestJSON, err := loadJobRequest(jobID)
 	if err != nil {
@@ -198,4 +162,35 @@ func validateOptimizerPayload(
 		OptimizerResult: append(json.RawMessage(nil), optimizerJSON...),
 		Validation:      report,
 	}, nil
+}
+
+func waitAndValidateOptimizationResultWithTimings(
+	ctx context.Context,
+	jobID string,
+	timings *oaasTimingRecorder,
+) (*validatedOptimizationResult, error) {
+
+	resultJSON, err := waitForCompletedManagerResultWithTimings(
+		ctx, jobID, timings,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("retrieve completed Manager result: %w", err)
+	}
+
+	// Load the saved response validation context.
+	started := time.Now()
+	validationContext, err := loadResponseValidationContext(jobID)
+	timings.recordStageTiming("oaas_response_context_ms", started, err == nil)
+	if err != nil {
+		return nil, err
+	}
+
+	// Validate the optimizer response.
+	started = time.Now()
+	validated, err := validateOptimizerPayload(
+		resultJSON, validationContext,
+	)
+	timings.recordStageTiming("oaas_response_validation_ms", started, err == nil)
+
+	return validated, err
 }
