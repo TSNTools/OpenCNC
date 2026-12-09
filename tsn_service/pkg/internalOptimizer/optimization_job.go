@@ -90,7 +90,7 @@ func handleOptimizationRequest(
 	return receipt, snapshotID, nil
 }
 
-func retrieveJobResult(
+func retrieveOptimizationResult(
 	ctx context.Context,
 	client *http.Client,
 	jobID string,
@@ -126,7 +126,7 @@ func retrieveJobResult(
 	return resultJSON, nil
 }
 
-func validateJobResult(
+func validateOptimizationResult(
 	jobID string,
 	resultJSON []byte,
 	timings *oaasTimingRecorder,
@@ -159,7 +159,7 @@ func validateJobResult(
 	return validated, nil
 }
 
-func prepareJobChanges(
+func prepareNativeFPMChanges(
 	validated *validatedOptimizationResult,
 	timings *oaasTimingRecorder,
 ) (*forwardingplane.ForwardingPlaneModel, *preparedNativeChanges, error) {
@@ -239,7 +239,7 @@ func executeJob(
 	}
 
 	// Stage 3: Retrieve result.
-	resultJSON, err := retrieveJobResult(
+	resultJSON, err := retrieveOptimizationResult(
 		managerCtx, client, receipt.JobID, timings,
 	)
 	cancel()
@@ -249,7 +249,7 @@ func executeJob(
 	}
 
 	// Stage 4: Shared validation.
-	validated, err := validateJobResult(
+	validated, err := validateOptimizationResult(
 		receipt.JobID, resultJSON, timings,
 	)
 	if err != nil {
@@ -257,7 +257,7 @@ func executeJob(
 	}
 
 	// Stage 5: Native validation and preparation.
-	updated, prepared, err := prepareJobChanges(
+	updated, prepared, err := prepareNativeFPMChanges(
 		validated, timings,
 	)
 	if err != nil {
@@ -267,7 +267,7 @@ func executeJob(
 	// Stage 6: Apply prepared changes.
 	started = time.Now()
 
-	applyPreparedChanges(updated, prepared)
+	applyNativeFPMChanges(updated, prepared)
 
 	timings.recordStageTiming("oaas_fpm_apply_ms", started, true)
 

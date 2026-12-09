@@ -97,7 +97,7 @@ func applyValidatedOptimizerResponse(
 	return clone, nil
 }
 
-func applyPreparedChanges(
+func applyNativeFPMChanges(
 	model *forwardingplane.ForwardingPlaneModel,
 	prepared *preparedNativeChanges,
 ) {
