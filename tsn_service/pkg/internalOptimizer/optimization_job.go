@@ -33,14 +33,14 @@ func handleOptimizationRequest(
 	)
 	timings.recordStageTiming("oaas_request_build_ms", started, err == nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("request conversion: %w", err)
+		return nil, "", fmt.Errorf("could not build the optimization request from the CNC network and task data: %w", err)
 	}
 
 	started = time.Now()
 	err = requestadapter.ValidateOptimizerRequest(requestJSON)
 	timings.recordStageTiming("oaas_request_validation_ms", started, err == nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("request validation: %w", err)
+		return nil, "", fmt.Errorf("optimization request failed shared contract validation; the request was not submitted: %w", err)
 	}
 
 	// Preserve the native FPM before submission; it is never reconstructed.
@@ -48,21 +48,21 @@ func handleOptimizationRequest(
 	snapshotID, err := saveNativeFPM(fpm)
 	timings.recordStageTiming("oaas_snapshot_ms", started, err == nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("snapshot storage: %w", err)
+		return nil, "", fmt.Errorf("could not save the original forwarding-plane model before submitting the request: %w", err)
 	}
 
 	started = time.Now()
 	response, err := submitOaaSRequest(ctx, requestJSON)
 	timings.recordStageTiming("oaas_submission_ms", started, err == nil)
 	if err != nil {
-		return nil, snapshotID, fmt.Errorf("Manager submission: %w", err)
+		return nil, snapshotID, fmt.Errorf("could not submit the optimization request to the Manager or receive its acknowledgment: %w", err)
 	}
 
 	started = time.Now()
 	receipt, err := parseManagerJobReceipt(response)
 	timings.recordStageTiming("oaas_ack_parse_ms", started, err == nil)
 	if err != nil {
-		return nil, snapshotID, err
+		return nil, snapshotID, fmt.Errorf("could not read the Manager job acknowledgment; check whether the Manager created a job before retrying: %w", err)
 	}
 	if timings != nil {
 		timings.jobID = receipt.JobID
@@ -78,13 +78,13 @@ func handleOptimizationRequest(
 	started = time.Now()
 	if err := linkJobToNativeFPM(receipt.JobID, snapshotID); err != nil {
 		timings.recordStageTiming("oaas_job_bookkeeping_ms", started, false)
-		return nil, snapshotID, fmt.Errorf("job snapshot mapping: %w", err)
+		return nil, snapshotID, fmt.Errorf("Manager accepted job %q, but the CNC could not link it to the saved forwarding-plane model: %w", receipt.JobID, err)
 	}
 
 	// Store the exact JSON submitted to the Manager for later validation.
 	if err := saveSubmittedRequest(receipt.JobID, requestJSON); err != nil {
 		timings.recordStageTiming("oaas_job_bookkeeping_ms", started, false)
-		return nil, snapshotID, fmt.Errorf("job request mapping: %w", err)
+		return nil, snapshotID, fmt.Errorf("Manager accepted job %q, but the CNC could not save the submitted request for later result validation: %w", receipt.JobID, err)
 	}
 	timings.recordStageTiming("oaas_job_bookkeeping_ms", started, true)
 	return receipt, snapshotID, nil
