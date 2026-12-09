@@ -7,7 +7,7 @@ func TestBuildRequestOptions(t *testing.T) {
 		t.Run(mechanism, func(t *testing.T) {
 			t.Setenv("OAAS_MECHANISM", mechanism)
 
-			options, err := buildRequestOptions(nil)
+			options, err := buildRequestOptions(nil, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -32,7 +32,7 @@ func TestBuildRequestOptions(t *testing.T) {
 func TestBuildRequestOptionsMissingMechanism(t *testing.T) {
 	for _, value := range []string{"", "   "} {
 		t.Setenv("OAAS_MECHANISM", value)
-		if _, err := buildRequestOptions(nil); err == nil {
+		if _, err := buildRequestOptions(nil, false); err == nil {
 			t.Fatalf("expected missing mechanism error for %q", value)
 		}
 	}

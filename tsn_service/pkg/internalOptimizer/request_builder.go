@@ -14,6 +14,7 @@ func buildOaaSRequest(
 	task *optimizer.OptimizationTask,
 	fpm *forwarding_plane.ForwardingPlaneModel,
 	deviceModels map[string]*devicemodelregistry.DeviceModel,
+	usePredefinedRoutes bool,
 	uniRequests ...*uni.Request,
 ) ([]byte, error) {
 	if task == nil || fpm == nil {
@@ -26,32 +27,27 @@ func buildOaaSRequest(
 		return nil, fmt.Errorf("UNI PCP input: %w", err)
 	}
 
-	options, err := buildRequestOptions(requestFPM)
-	if err != nil {
-		return nil, err
-	}
-
-	options.CNCQueuePriorityOrder = true
+	options, err := buildRequestOptions(
+		requestFPM, usePredefinedRoutes,
+	)
 
 	requestFPM, err = fillMissingPCPToQueueMappings(requestFPM)
 	if err != nil {
 		return nil, fmt.Errorf("PCP-to-queue fallback: %w", err)
 	}
 
-	if err := setAddStreamChanges(task, requestFPM, &options); err != nil {
+	if err := setStreamChangeMarkers(task, requestFPM, &options); err != nil {
 		return nil, err
 	}
 
 	if len(deviceModels) > 0 {
-		limitsByNode, err := collectHardwareLimitsByNode(deviceModels, hardwareLimitRules)
+		additional, err := prepareHardwareCapabilities(
+			requestFPM, deviceModels,
+		)
 		if err != nil {
-			return nil, fmt.Errorf("device limitation extraction: %w", err)
+			return nil, err
 		}
 
-		additional, err := mapHardwareLimitsToPorts(requestFPM, limitsByNode, hardwareLimitRules)
-		if err != nil {
-			return nil, fmt.Errorf("device limitation port mapping: %w", err)
-		}
 		options.AdditionalCapabilities = additional
 	}
 
@@ -65,7 +61,7 @@ func buildOaaSRequest(
 }
 
 // Identifies new and existing streams.
-func setAddStreamChanges(
+func setStreamChangeMarkers(
 	task *optimizer.OptimizationTask,
 	fpm *forwarding_plane.ForwardingPlaneModel,
 	options *requestadapter.RequestOptions,

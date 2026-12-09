@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"OpenCNC/common/structures/devicemodelregistry"
 	forwarding_plane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 )
 
@@ -96,4 +97,30 @@ func mapHardwareLimitsToPorts(fpm *forwarding_plane.ForwardingPlaneModel, limits
 		}
 	}
 	return map[string]any{"devices": devices}, nil
+}
+
+func prepareHardwareCapabilities(
+	fpm *forwarding_plane.ForwardingPlaneModel,
+	deviceModels map[string]*devicemodelregistry.DeviceModel,
+) (map[string]any, error) {
+
+	limitsByNode, err := collectHardwareLimitsByNode(
+		deviceModels, hardwareLimitRules,
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"device limitation extraction: %w", err,
+		)
+	}
+
+	additional, err := mapHardwareLimitsToPorts(
+		fpm, limitsByNode, hardwareLimitRules,
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"device limitation port mapping: %w", err,
+		)
+	}
+
+	return additional, nil
 }

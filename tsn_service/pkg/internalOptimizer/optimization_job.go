@@ -42,10 +42,16 @@ func submitJob(
 	fpm *forwardingplane.ForwardingPlaneModel,
 	deviceModels map[string]*devicemodelregistry.DeviceModel,
 	timings *oaasTimingRecorder,
+	usePredefinedRoutes bool,
 	uniRequests ...*uni.Request,
 ) (*ManagerJobReceipt, string, error) {
 	started := time.Now()
-	requestJSON, err := buildOaaSRequest(task, fpm, deviceModels, uniRequests...)
+
+	requestJSON, err := buildOaaSRequest(
+		task, fpm, deviceModels,
+		usePredefinedRoutes,
+		uniRequests...,
+	)
 	timings.recordStageTiming("oaas_request_build_ms", started, err == nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("request conversion: %w", err)
@@ -111,10 +117,12 @@ func executeJob(
 	fpm *forwardingplane.ForwardingPlaneModel,
 	deviceModels map[string]*devicemodelregistry.DeviceModel,
 	timings *oaasTimingRecorder,
+	usePredefinedRoutes bool,
 	uniRequests ...*uni.Request,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
 	receipt, _, err := submitJob(
-		ctx, task, fpm, deviceModels, timings, uniRequests...,
+		ctx, task, fpm, deviceModels, timings,
+		usePredefinedRoutes, uniRequests...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("submit optimization job: %w", err)

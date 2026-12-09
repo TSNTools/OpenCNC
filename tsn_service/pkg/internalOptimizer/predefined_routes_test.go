@@ -207,7 +207,7 @@ func TestBuildRequestOptionsPredefinedRouting(t *testing.T) {
 	t.Run("enabled", func(t *testing.T) {
 		t.Setenv("OAAS_PREDEFINED_ROUTES_FILE", "routes.json")
 
-		options, err := buildRequestOptions(fpm)
+		options, err := buildRequestOptions(fpm, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -220,7 +220,7 @@ func TestBuildRequestOptionsPredefinedRouting(t *testing.T) {
 	t.Run("disabled", func(t *testing.T) {
 		t.Setenv("OAAS_PREDEFINED_ROUTES_FILE", "")
 
-		options, err := buildRequestOptions(fpm)
+		options, err := buildRequestOptions(fpm, false)
 		if err != nil {
 			t.Fatal(err)
 		}

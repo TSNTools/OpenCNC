@@ -65,8 +65,10 @@ func StartOptimization(
 
 	// Prepare predefined routes if configured.
 	fpm := originalFPM
+	routeFile := os.Getenv("OAAS_PREDEFINED_ROUTES_FILE")
+	usePredefinedRoutes := routeFile != ""
 
-	if routeFile := os.Getenv("OAAS_PREDEFINED_ROUTES_FILE"); routeFile != "" {
+	if usePredefinedRoutes {
 		routedFPM, err := preparePredefinedRoutes(fpm, routeFile)
 		if err != nil {
 			timings.recordStageTiming("oaas_cnc_data_ms", dataStarted, false)
@@ -95,7 +97,8 @@ func StartOptimization(
 
 	// Execute the complete optimization workflow.
 	updated, err := executeJob(
-		ctx, task, fpm, deviceModels, timings, allRequestData...,
+		ctx, task, fpm, deviceModels, timings,
+		usePredefinedRoutes, allRequestData...,
 	)
 
 	if err != nil {

@@ -13,6 +13,7 @@ const defaultMaxBestEffortFrameSizeBytes = 1542
 
 func buildRequestOptions(
 	fpm *forwardingplane.ForwardingPlaneModel,
+	usePredefinedRoutes bool,
 ) (requestadapter.RequestOptions, error) {
 	mechanism := strings.TrimSpace(os.Getenv("OAAS_MECHANISM"))
 
@@ -35,10 +36,10 @@ func buildRequestOptions(
 		Mechanisms: []requestadapter.MechanismSelection{
 			selection,
 		},
+		CNCQueuePriorityOrder: true,
 	}
 
-	if os.Getenv("OAAS_FULL_FLOW") == "true" &&
-		os.Getenv("OAAS_PREDEFINED_ROUTES_FILE") != "" {
+	if usePredefinedRoutes {
 
 		options.Streams = make(map[string]requestadapter.StreamOptions)
 
