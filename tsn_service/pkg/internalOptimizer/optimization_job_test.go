@@ -157,7 +157,7 @@ func TestInvalidRequestNeverReachesManager(t *testing.T) {
 	)
 
 	if err == nil || !strings.Contains(
-		err.Error(), "request validation:",
+		err.Error(), "failed shared contract validation",
 	) {
 		t.Fatalf("expected request validation error, got %v", err)
 	}
