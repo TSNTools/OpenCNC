@@ -199,24 +199,33 @@ func executeJob(
 		return nil, err
 	}
 
-	// Clone and update the native FPM.
+	// Prepare native changes on a preserved copy.
 	started = time.Now()
 
 	updated, err := cloneFPM(validated.OriginalFPM)
 	if err != nil {
-		timings.recordStageTiming("oaas_fpm_apply_ms", started, false)
+		timings.recordStageTiming("oaas_native_prepare_ms", started, false)
 		return nil, err
 	}
 
-	err = applyChanges(updated, changes)
+	prepared, err := prepareNativeChanges(updated, changes)
 
 	timings.recordStageTiming(
-		"oaas_fpm_apply_ms", started, err == nil,
+		"oaas_native_prepare_ms", started, err == nil,
 	)
 
 	if err != nil {
 		return nil, err
 	}
+
+	// Apply the prepared native changes.
+	started = time.Now()
+
+	applyPreparedChanges(updated, prepared)
+
+	timings.recordStageTiming(
+		"oaas_fpm_apply_ms", started, true,
+	)
 
 	return updated, nil
 }

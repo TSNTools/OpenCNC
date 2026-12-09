@@ -96,3 +96,16 @@ func applyValidatedOptimizerResponse(
 
 	return clone, nil
 }
+
+func applyPreparedChanges(
+	model *forwardingplane.ForwardingPlaneModel,
+	prepared *preparedNativeChanges,
+) {
+	for _, update := range prepared.Streams {
+		update.Stream.Configuration = update.Configuration
+	}
+
+	if prepared.Configuration != nil {
+		model.Configuration = prepared.Configuration
+	}
+}

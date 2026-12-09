@@ -35,3 +35,56 @@ func validateNativeChanges(
 
 	return nil
 }
+
+func prepareNativeChanges(
+	model *forwardingplane.ForwardingPlaneModel,
+	changes map[string]json.RawMessage,
+) (*preparedNativeChanges, error) {
+
+	prepared := &preparedNativeChanges{}
+
+	if raw, exists := changes["streamAdditions"]; exists {
+		additions, err := decodeStreamAdditions(raw)
+		if err != nil {
+			return nil, err
+		}
+
+		prepared.Streams, err = prepareStreamAdditions(model, additions)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if raw, exists := changes["streams"]; exists {
+		updates, err := decodeStreamUpdates(raw)
+		if err != nil {
+			return nil, err
+		}
+
+		streams, err := prepareNativeStreamUpdates(model, updates)
+		if err != nil {
+			return nil, err
+		}
+
+		prepared.Streams = append(prepared.Streams, streams...)
+	}
+
+	if raw, exists := changes["configuration"]; exists {
+		config, err := prepareTopologyConfiguration(model, raw)
+		if err != nil {
+			return nil, err
+		}
+
+		prepared.Configuration = config
+	}
+
+	seen := make(map[*forwardingplane.StreamModel]bool)
+
+	for _, update := range prepared.Streams {
+		if seen[update.Stream] {
+			return nil, fmt.Errorf("conflicting stream updates")
+		}
+		seen[update.Stream] = true
+	}
+	return prepared, nil
+}

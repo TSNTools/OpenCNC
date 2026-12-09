@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	streamconfig "OpenCNC/common/structures/stream_config"
+	"OpenCNC/common/structures/topology_config"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 
 	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
@@ -49,4 +50,8 @@ type nativeStreamKey struct {
 type preparedNativeStreamUpdate struct {
 	Stream        *forwardingplane.StreamModel
 	Configuration *streamconfig.StreamConfiguration
+}
+type preparedNativeChanges struct {
+	Streams       []preparedNativeStreamUpdate
+	Configuration *topology_config.TopologyConfig
 }
