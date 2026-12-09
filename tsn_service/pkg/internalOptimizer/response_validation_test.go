@@ -230,7 +230,7 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 
 	timings := &oaasTimingRecorder{}
 
-	updated, err := executeJob(context.Background(), task, fpm, nil, timings)
+	updated, err := executeJob(context.Background(), task, fpm, nil, timings, false)
 	if err != nil {
 		t.Fatalf("mock optimization job failed: %v", err)
 	}

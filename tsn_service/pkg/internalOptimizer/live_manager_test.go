@@ -625,7 +625,7 @@ func TestLiveManagerTASFullWorkflowReturnsUpdatedFPM(t *testing.T) {
 	defer cancel()
 
 	updated, err := executeJob(
-		ctx, task, original, nil,nil
+		ctx, task, original, nil, nil, false,
 	)
 	if err != nil {
 		t.Fatal(err)

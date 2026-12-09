@@ -66,7 +66,7 @@ func TestExecuteOptimizationJobMockManagerReturnsUpdatedModel(t *testing.T) {
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
 
-	updated, err := executeJob(context.Background(), task, original, nil, nil)
+	updated, err := executeJob(context.Background(), task, original, nil, nil, false)
 	if err != nil {
 		t.Fatalf("complete request-to-return flow: %v", err)
 	}

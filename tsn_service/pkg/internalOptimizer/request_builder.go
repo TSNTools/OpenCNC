@@ -21,7 +21,7 @@ func buildOaaSRequest(
 		return nil, fmt.Errorf("optimization task and forwarding plane are required")
 	}
 
-	// Overlay UNI PCP on a request-only copy. The original FPM is snapshotted unchanged.
+	// Overlay UNI PCP on a request-only copy. native fpm is unchanged
 	requestFPM, err := withUNIPCP(fpm, uniRequests)
 	if err != nil {
 		return nil, fmt.Errorf("UNI PCP input: %w", err)

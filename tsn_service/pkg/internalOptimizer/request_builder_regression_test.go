@@ -88,7 +88,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 		},
 	}
 
-	before, err := buildOaaSRequest(&task, &fpm, nil)
+	before, err := buildOaaSRequest(&task, &fpm, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 			t.Fatal("fixture has no bridge port with capabilities")
 		}
 		original := proto.Clone(testFPM)
-		baseline, err := buildOaaSRequest(&task, test, nilFPM)
+		baseline, err := buildOaaSRequest(&task, testFPM, nil, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +221,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 			s.Configuration.VlanId = proto.Uint32(100)
 		}
 
-		result, err := buildOaaSRequest(&task, test, nilFPM)
+		result, err := buildOaaSRequest(&task, testFPM, nil, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,7 +308,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 				originalTask := proto.Clone(testTask)
 				originalFPM := proto.Clone(&fpm)
 
-				result, err := buildOaaSRequest(testTask, &, nilfpm)
+				result, err := buildOaaSRequest(testTask, &fpm, nil, false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -407,7 +407,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 	// A duplicated CNC topology node must be rejected by shared validation.
 	fpm.Topology.Nodes = append(fpm.Topology.Nodes, fpm.Topology.Nodes[0])
 
-	_, err = buildOaaSRequest(&task, &fpm, nil)
+	_, err = buildOaaSRequest(&task, &fpm, nil, false)
 	if err == nil || (!strings.Contains(err.Error(), "Duplicate node ID") &&
 		!strings.Contains(err.Error(), "capabilities contains missing or duplicate node")) {
 		t.Fatalf("expected duplicate node rejection, got: %v", err)
