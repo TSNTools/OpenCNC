@@ -77,7 +77,7 @@ func TestPCPQueueDefaultReachesV14Request(t *testing.T) {
 	}
 	original := proto.Clone(&fpm)
 
-	built, err := buildOaaSRequest(&task, &fpm, nil)
+	built, err := buildOaaSRequest(&task, &fpm, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

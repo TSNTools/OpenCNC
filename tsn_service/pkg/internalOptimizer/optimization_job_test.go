@@ -123,7 +123,7 @@ func TestExecuteOptimizationJobRejectsFailedManagerJob(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	updated, err := executeJob(context.Background(), task, original, nil, nil)
+	updated, err := executeJob(context.Background(), task, original, nil, nil, false)
 	if err == nil || updated != nil || !strings.Contains(err.Error(), "FAILED") {
 		t.Fatalf("failed Manager job must not yield a model: model=%v error=%v", updated, err)
 	}
@@ -152,11 +152,8 @@ func TestInvalidRequestNeverReachesManager(t *testing.T) {
 
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
 
-	receipt, snapshotID, err := submitOptimizationJob(
-		context.Background(),
-		task,
-		original,
-		nil,
+	receipt, snapshotID, err := submitJob(
+		context.Background(), task, original, nil, nil, false,
 	)
 
 	if err == nil || !strings.Contains(

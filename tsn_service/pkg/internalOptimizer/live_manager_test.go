@@ -84,7 +84,7 @@ func TestLiveManagerSubmission(t *testing.T) {
 
 	// Actual request conversion and submission to the live Manager.
 	receipt, snapshotID, err := submitJob(
-		context.Background(), &task, &fpm, nil,
+		context.Background(), &task, &fpm, nil, nil, false,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestLiveManagerCBSInitialConfigurationCycle(t *testing.T) {
 	}
 
 	// REAL OpenCNC adapter + shared Go request validation.
-	requestJSON, err := buildOaaSRequest(&task, &fpm, nil)
+	requestJSON, err := buildOaaSRequest(&task, &fpm, nil, false)
 	if err != nil {
 		t.Fatalf("Go request construction failed: %v", err)
 	}
@@ -420,7 +420,7 @@ func runLiveManagerCBSFullWorkflow(t *testing.T, realEtcd bool) {
 	before := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
 	// The independently generated expected request must exactly match the
 	// bytes later loaded from the store for this submitted job.
-	expectedRequestJSON, err := buildOaaSRequest(task, original, nil)
+	expectedRequestJSON, err := buildOaaSRequest(task, original, nil, false)
 	if err != nil {
 		t.Fatalf("build expected OptimizerRequest: %v", err)
 	}
@@ -449,7 +449,7 @@ func runLiveManagerCBSFullWorkflow(t *testing.T, realEtcd bool) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	updated, err := executeJob(ctx, task, original, nil, nil)
+	updated, err := executeJob(ctx, task, original, nil, nil, false)
 	if err != nil {
 		t.Fatalf("live Manager/CBS -> shared validation -> Go FPM apply: %v", err)
 	}

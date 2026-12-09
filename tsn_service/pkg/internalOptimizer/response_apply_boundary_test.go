@@ -295,7 +295,7 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
 
 	before := proto.Clone(original)
 
-	request, err := buildOaaSRequest(&task, original, nil)
+	request, err := buildOaaSRequest(&task, original, nil, false)
 	if err != nil {
 		t.Fatalf("build TAS request: %v", err)
 	}

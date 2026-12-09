@@ -93,7 +93,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	after, err := buildOaaSRequest(&task, &fpm, models)
+	after, err := buildOaaSRequest(&task, &fpm, models, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 			t.Fatal(err)
 		}
 		mapped, err := buildOaaSRequest(&task, testFPM,
-			map[string]*devicemodelregistry.DeviceModel{nodeID: b1SyntheticTASModel(64, 80, 700, 1_000_000_000)})
+			map[string]*devicemodelregistry.DeviceModel{nodeID: b1SyntheticTASModel(64, 80, 700, 1_000_000_000)}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 		}
 		// Absent limitations must not fabricate a numeric hardware limit.
 		empty, err := buildOaaSRequest(&task, testFPM,
-			map[string]*devicemodelregistry.DeviceModel{nodeID: {}})
+			map[string]*devicemodelregistry.DeviceModel{nodeID: {}}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -212,16 +212,13 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 	})
 
 	t.Run("PredefinedFixedRouting", func(t *testing.T) {
-		t.Setenv("OAAS_FULL_FLOW", "true")
-		t.Setenv("OAAS_PREDEFINED_ROUTES_FILE", "routes.json")
-
 		testFPM := proto.Clone(&fpm).(*forwardingplane.ForwardingPlaneModel)
 
 		for _, s := range testFPM.GetStreams() {
 			s.Configuration.VlanId = proto.Uint32(100)
 		}
 
-		result, err := buildOaaSRequest(&task, testFPM, nil, false)
+		result, err := buildOaaSRequest(&task, testFPM, nil, true)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -30,6 +30,9 @@ func buildOaaSRequest(
 	options, err := buildRequestOptions(
 		requestFPM, usePredefinedRoutes,
 	)
+	if err != nil {
+		return nil, err
+	}
 
 	requestFPM, err = fillMissingPCPToQueueMappings(requestFPM)
 	if err != nil {
