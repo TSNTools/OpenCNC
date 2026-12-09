@@ -218,7 +218,7 @@ func executeJob(
 		usePredefinedRoutes, uniRequests...,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stage 1 - could not prepare or submit the optimization request (task %q): %w", task.GetTaskId(), err)
 	}
 
 	managerCtx, cancel := context.WithTimeout(ctx, managerPollTimeout)
@@ -235,7 +235,7 @@ func executeJob(
 	timings.recordStageTiming("oaas_wait_ms", started, err == nil)
 
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stage 2 - could not confirm that the Manager job completed (job %q): %w", receipt.JobID, err)
 	}
 
 	// Stage 3: Retrieve result.
@@ -245,7 +245,7 @@ func executeJob(
 	cancel()
 
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stage 3 - could not retrieve the completed optimization result (job %q): %w", receipt.JobID, err)
 	}
 
 	// Stage 4: Shared validation.
@@ -253,7 +253,7 @@ func executeJob(
 		receipt.JobID, resultJSON, timings,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stage 4 - could not load the saved job data or validate the optimization result (job %q): %w", receipt.JobID, err)
 	}
 
 	// Stage 5: Native validation and preparation.
@@ -261,7 +261,7 @@ func executeJob(
 		validated, timings,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stage 5 - could not prepare the result for the CNC forwarding-plane model (job %q): %w", receipt.JobID, err)
 	}
 
 	// Stage 6: Apply prepared changes.
