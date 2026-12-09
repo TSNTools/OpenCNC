@@ -11,6 +11,7 @@ import (
 
 	"OpenCNC/common/structures/qbv"
 
+	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -87,7 +88,7 @@ func TestApplyStagedAdditionsTwoStreamsNoDuplicatesAndPreservation(t *testing.T)
 	original := stagedTwoStreamOriginal()
 	before := proto.Clone(original)
 	payload := marshalStagedResponse(t, stagedTwoStreamResponse())
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, payload))
+	got, err := applyResponseForTest(validatedFixture(original, true, payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +119,7 @@ func TestApplyStagedAdditionsCreatesMissingNativeConfiguration(t *testing.T) {
 	original := stagedTwoStreamOriginal()
 	original.Streams[1].Configuration = nil
 	before := proto.Clone(original)
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, marshalStagedResponse(t, stagedTwoStreamResponse())))
+	got, err := applyResponseForTest(validatedFixture(original, true, marshalStagedResponse(t, stagedTwoStreamResponse())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestApplyStagedAdditionsCombinedWithCBS(t *testing.T) {
 		t.Fatal(err)
 	}
 	stagedAdditionChanges(result)["configuration"] = stagedAdditionChanges(cbs)["configuration"]
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, marshalStagedResponse(t, result)))
+	got, err := applyResponseForTest(validatedFixture(original, true, marshalStagedResponse(t, result)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,35 +170,32 @@ func TestApplyStagedAdditionsRejectsInvalidWithoutMutation(t *testing.T) {
 		{"duplicate response addition", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			items := stagedAdditionItems(r)
 			stagedAdditionChanges(r)["streamAdditions"] = append(items, items[0])
-		}, "duplicate stream addition"},
+		}, "duplicate staged stream addition"},
 		{"unknown original identity", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			stagedAdditionDefinition(r, 1)["streamId"].(map[string]any)["uniqueId"] = 99
 		}, "was not staged"},
 		{"duplicate original identity", func(_ map[string]any, fpm *forwardingplane.ForwardingPlaneModel) {
 			fpm.Streams = append(fpm.Streams, proto.Clone(fpm.Streams[0]).(*forwardingplane.StreamModel))
-		}, "duplicate staged original"},
+		}, "duplicate native stream"},
 		{"conflicting original PCP", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			stagedAdditionConfig(r, 0)["pcp"] = 6
-		}, "conflicts with preserved PCP"},
-		{"out of range PCP", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
-			stagedAdditionConfig(r, 1)["pcp"] = 9
-		}, "invalid PCP"},
+		}, "conflicting native PCP"},
 		{"unexpected configuration field", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			stagedAdditionConfig(r, 1)["vlanId"] = 100
-		}, "unsupported configuration field"},
+		}, "unknown field"},
 		{"missing path", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			delete(stagedAdditionConfig(r, 0), "path")
-		}, "lacks generated path"},
+		}, "staged stream requires a nonempty path"},
 		{"incorrect native hop", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			hops := stagedAdditionConfig(r, 0)["path"].([]any)
 			hops[0].(map[string]any)["hopNumber"] = 7
-		}, "invalid hop"},
+		}, "invalid stream hop"},
 		{"mismatched native endpoint", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			stagedAdditionDefinition(r, 0)["talkerNodeId"] = "other"
-		}, "would alter talker endpoint"},
+		}, "incompatible talker endpoint"},
 		{"unsupported logical placement", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			stagedAdditionDefinition(r, 0)["talkerApplicationId"] = "app1"
-		}, "unsupported logical talker placement"},
+		}, "unsupported stream definition fields"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -205,7 +203,7 @@ func TestApplyStagedAdditionsRejectsInvalidWithoutMutation(t *testing.T) {
 			result := stagedTwoStreamResponse()
 			tc.mutate(result, original)
 			before := proto.Clone(original)
-			got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, marshalStagedResponse(t, result)))
+			got, err := applyResponseForTest(validatedFixture(original, true, marshalStagedResponse(t, result)))
 			if err == nil || got != nil || !strings.Contains(err.Error(), tc.expected) {
 				t.Fatalf("expected error containing %q, got model=%v err=%v", tc.expected, got, err)
 			}
@@ -227,7 +225,7 @@ func TestApplyStagedAdditionsAtomicOnBadCBSAfterRoutes(t *testing.T) {
 	config := stagedAdditionChanges(cbs)["configuration"].(map[string]any)
 	config["nodeConfigs"].([]any)[0].(map[string]any)["nodeId"] = "not-a-node"
 	stagedAdditionChanges(result)["configuration"] = config
-	got, err := applyValidatedOptimizerResponse(validatedFixture(original, true, marshalStagedResponse(t, result)))
+	got, err := applyResponseForTest(validatedFixture(original, true, marshalStagedResponse(t, result)))
 	if err == nil || got != nil || !strings.Contains(err.Error(), "unknown physical node") {
 		t.Fatalf("expected atomic rejection; result=%v err=%v", got, err)
 	}
@@ -244,7 +242,7 @@ func TestApplyStagedAdditionsWithTransmissionOffsets(t *testing.T) {
 	stagedAdditionConfig(result, 0)["timeAwareOffsetNs"] = 0
 	stagedAdditionConfig(result, 1)["timeAwareOffsetNs"] = 5000
 
-	got, err := applyValidatedOptimizerResponse(
+	got, err := applyResponseForTest(
 		validatedFixture(original, true, marshalStagedResponse(t, result)),
 	)
 	if err != nil {
@@ -283,7 +281,7 @@ func TestApplyStagedAdditionsWithExistingPaths(t *testing.T) {
 			before := proto.Clone(original)
 			result := stagedTwoStreamResponse()
 
-			got, err := applyValidatedOptimizerResponse(
+			got, err := applyResponseForTest(
 				validatedFixture(original, true,
 					marshalStagedResponse(t, result)),
 			)
@@ -357,7 +355,7 @@ func TestApplyCombinedGCLAndStreamUpdates(t *testing.T) {
 		},
 	}
 
-	updated, err := applyValidatedOptimizerResponse(
+	updated, err := applyResponseForTest(
 		validatedFixture(original, true,
 			marshalStagedResponse(t, result)),
 	)
@@ -431,7 +429,7 @@ func TestApplyStagedAdditionsPreservesQueueAssignments(t *testing.T) {
 		},
 	}
 
-	updated, err := applyValidatedOptimizerResponse(
+	updated, err := applyResponseForTest(
 		validatedFixture(original, true,
 			marshalStagedResponse(t, result)),
 	)
@@ -481,7 +479,7 @@ func TestApplyStagedAdditionsQueueAssignmentChanges(t *testing.T) {
 				stagedAdditionConfig(result, 0)["queueAssignments"] = tc.queues
 			}
 
-			updated, err := applyValidatedOptimizerResponse(
+			updated, err := applyResponseForTest(
 				validatedFixture(original, true, marshalStagedResponse(t, result)),
 			)
 			if tc.wantErr {
@@ -506,5 +504,23 @@ func TestApplyStagedAdditionsQueueAssignmentChanges(t *testing.T) {
 				t.Fatal("original FPM was modified")
 			}
 		})
+	}
+}
+
+// Range checking is performed by the shared response schema, not native application.
+func TestSharedResponseSchemaRejectsOutOfRangeAdditionPCP(t *testing.T) {
+	var response map[string]any
+	if err := json.Unmarshal([]byte(successfulNoChangeCBSResponse), &response); err != nil {
+		t.Fatal(err)
+	}
+	response["solution"].(map[string]any)["changes"] = stagedAdditionChanges(stagedTwoStreamResponse())
+	response["outcome"].(map[string]any)["configurationChanged"] = true
+
+	if err := tsncontracts.ValidateOptimizerResponseJSON([]byte(marshalStagedResponse(t, response))); err != nil {
+		t.Fatalf("valid control response rejected: %v", err)
+	}
+	stagedAdditionConfig(response, 1)["pcp"] = 9
+	if err := tsncontracts.ValidateOptimizerResponseJSON([]byte(marshalStagedResponse(t, response))); err == nil {
+		t.Fatal("shared response schema accepted PCP 9")
 	}
 }
