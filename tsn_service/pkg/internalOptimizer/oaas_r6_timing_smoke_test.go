@@ -69,6 +69,8 @@ func TestLiveManagerCBSTimingMetrics(t *testing.T) {
 		"oaas_result_parse_ms",
 		"oaas_preserved_data_load_ms",
 		"oaas_shared_response_validation_ms",
+		"oaas_native_validation_ms",
+		"oaas_native_prepare_ms",
 		"oaas_fpm_apply_ms",
 	}
 	seen := make(map[string]bool)
