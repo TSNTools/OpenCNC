@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"OpenCNC/common/structures/qav"
 	"OpenCNC/common/structures/topology_config"
@@ -37,6 +38,38 @@ type responseCBSRecordDelta struct {
 	Description       *string `json:"description"`
 }
 
+func prepareTopologyConfiguration(
+	model *forwardingplane.ForwardingPlaneModel,
+	raw json.RawMessage,
+) (*topology_config.TopologyConfig, error) {
+
+	nodes, err := decodeConfigurationChanges(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(nodes) == 0 {
+		return nil, nil
+	}
+
+	if model.Configuration == nil {
+		return nil, fmt.Errorf("native topology configuration is missing")
+	}
+
+	physicalPorts, err := buildPhysicalPortIndex(model)
+	if err != nil {
+		return nil, err
+	}
+
+	config := proto.Clone(model.Configuration).(*topology_config.TopologyConfig)
+
+	if err := applyNodeChanges(config, nodes, physicalPorts); err != nil {
+		return nil, err
+	}
+
+	return config, nil
+}
+
 func applyConfigurationChanges(
 	model *forwardingplane.ForwardingPlaneModel,
 	changes map[string]json.RawMessage,
@@ -47,28 +80,18 @@ func applyConfigurationChanges(
 		return nil
 	}
 
-	nodes, err := decodeConfigurationChanges(raw)
+	config, err := prepareTopologyConfiguration(model, raw)
 	if err != nil {
 		return err
 	}
 
-	if len(nodes) == 0 {
-		return nil
+	if config != nil {
+		model.Configuration = config
 	}
 
-	if model.Configuration == nil {
-		return fmt.Errorf("native topology configuration is missing")
-	}
-
-	physicalPorts, err := buildPhysicalPortIndex(model)
-	if err != nil {
-		return err
-	}
-
-	return applyNodeChanges(
-		model.Configuration, nodes, physicalPorts,
-	)
+	return nil
 }
+
 func decodeConfigurationChanges(
 	raw json.RawMessage,
 ) ([]responseNodeDelta, error) {

@@ -12,30 +12,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type nativeStreamID struct {
-	MacAddress string  `json:"macAddress"`
-	UniqueID   *uint32 `json:"uniqueId"`
-}
-type nativeRouteHop struct {
-	HopNumber     *uint32 `json:"hopNumber"`
-	BridgeID      string  `json:"bridgeId"`
-	IngressPortID string  `json:"ingressPortId"`
-	EgressPortID  string  `json:"egressPortId"`
-}
-type nativeStreamConfigurationUpdate struct {
-	Path              []nativeRouteHop `json:"path"`
-	TimeAwareOffsetNs *uint64          `json:"timeAwareOffsetNs"`
-	QueueAssignments  json.RawMessage  `json:"queueAssignments,omitempty"`
-}
-type nativeStreamUpdate struct {
-	StreamID      *nativeStreamID                  `json:"streamId"`
-	Configuration *nativeStreamConfigurationUpdate `json:"configuration"`
-}
-type nativeStreamKey struct {
-	MacAddress string
-	UniqueID   uint32
-}
-
 func findUniqueEgressHop(
 	path []*streamconfig.StreamHop,
 	portID string,
@@ -55,10 +31,6 @@ func findUniqueEgressHop(
 }
 
 // ********************************** //
-type preparedNativeStreamUpdate struct {
-	Stream        *forwardingplane.StreamModel
-	Configuration *streamconfig.StreamConfiguration
-}
 
 func prepareNativeStreamUpdates(
 	model *forwardingplane.ForwardingPlaneModel,
@@ -109,6 +81,7 @@ func prepareNativeStreamUpdates(
 
 	return prepared, nil
 }
+
 func prepareStreamConfiguration(
 	model *forwardingplane.ForwardingPlaneModel,
 	original *forwardingplane.StreamModel,
@@ -162,6 +135,7 @@ func prepareStreamConfiguration(
 
 	return config, nil
 }
+
 func convertStreamPath(
 	path []nativeRouteHop,
 ) ([]*streamconfig.StreamHop, error) {
@@ -195,6 +169,7 @@ func convertStreamPath(
 
 	return hops, nil
 }
+
 func prepareStreamQueueAssignments(
 	model *forwardingplane.ForwardingPlaneModel,
 	config *streamconfig.StreamConfiguration,
@@ -245,6 +220,7 @@ func prepareStreamQueueAssignments(
 
 	return nil
 }
+
 func indexNativeStreams(
 	model *forwardingplane.ForwardingPlaneModel,
 ) (map[nativeStreamKey]*forwardingplane.StreamModel, error) {
@@ -294,6 +270,7 @@ func applyStreamConfigurationUpdates(
 
 	return nil
 }
+
 func decodeStreamUpdates(
 	raw json.RawMessage,
 ) ([]nativeStreamUpdate, error) {
@@ -312,8 +289,6 @@ func decodeStreamUpdates(
 	return updates, nil
 }
 
-// decodeResponseQueueAssignments maps a supplied replacement list to native
-// queues on the effective path. An explicit empty list clears assignments.
 func decodeResponseQueueAssignments(
 	model *forwardingplane.ForwardingPlaneModel,
 	path []*streamconfig.StreamHop,

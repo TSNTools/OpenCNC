@@ -180,11 +180,42 @@ func executeJob(
 		return nil, fmt.Errorf("validate optimization result: %w", err)
 	}
 
-	started = time.Now()
-	updated, err := applyValidatedOptimizerResponse(validated)
-	timings.recordStageTiming("oaas_fpm_apply_ms", started, err == nil)
+	// Extract the validated response changes.
+	changes, err := extractResponseChanges(validated.OptimizerResult)
 	if err != nil {
-		return nil, fmt.Errorf("apply validated optimization result: %w", err)
+		return nil, err
+	}
+
+	// Perform CNC-specific validation.
+	started = time.Now()
+
+	err = validateNativeChanges(validated.OriginalFPM, changes)
+
+	timings.recordStageTiming(
+		"oaas_native_validation_ms", started, err == nil,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	// Clone and update the native FPM.
+	started = time.Now()
+
+	updated, err := cloneFPM(validated.OriginalFPM)
+	if err != nil {
+		timings.recordStageTiming("oaas_fpm_apply_ms", started, false)
+		return nil, err
+	}
+
+	err = applyChanges(updated, changes)
+
+	timings.recordStageTiming(
+		"oaas_fpm_apply_ms", started, err == nil,
+	)
+
+	if err != nil {
+		return nil, err
 	}
 
 	return updated, nil

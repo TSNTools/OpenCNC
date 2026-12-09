@@ -3,7 +3,6 @@
 package internalOptimizer
 
 import (
-	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -16,21 +15,6 @@ var errSharedResponseValidation = errors.New(
 	"shared response validation failed",
 )
 var errOptimizerUnsuccessful = errors.New("optimizer result is not successful")
-
-type responseValidationContext struct {
-	JobID       string
-	OriginalFPM *forwardingplane.ForwardingPlaneModel
-	RequestJSON []byte
-}
-
-// validatedOptimizationResult is intentionally private to internalOptimizer.
-// The preserved native model is not mutated during retrieval or validation.
-// Any subsequent configuration merge must clone Original first.
-type validatedOptimizationResult struct {
-	OriginalFPM     *forwardingplane.ForwardingPlaneModel
-	OptimizerResult json.RawMessage
-	Validation      *tsncontracts.ResponseValidationReport
-}
 
 // what the optimizer was originally asked to optimize.
 func loadPreservedJobData(jobID string) (*responseValidationContext, error) {
