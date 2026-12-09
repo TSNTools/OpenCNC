@@ -90,3 +90,35 @@ func captureOptimizationOutput(
 		"[OAAS-CAPTURE] Return JSON saved in %s\n", path,
 	)
 }
+
+func captureManagerResponse(body []byte, jobID string) {
+	capture, err := os.CreateTemp(
+		"", "oaas-manager-response-*.json",
+	)
+
+	if err != nil {
+		fmt.Printf(
+			"[OAAS-CAPTURE] Manager response capture failed: %v\n",
+			err,
+		)
+		return
+	}
+
+	_, writeErr := capture.Write(body)
+	closeErr := capture.Close()
+
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(capture.Name())
+
+		fmt.Printf(
+			"[OAAS-CAPTURE] Manager response capture failed: write=%v close=%v\n",
+			writeErr, closeErr,
+		)
+		return
+	}
+
+	fmt.Printf(
+		"[OAAS-CAPTURE] Manager response JSON saved in %s jobID=%s\n",
+		capture.Name(), jobID,
+	)
+}

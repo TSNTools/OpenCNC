@@ -137,11 +137,11 @@ func TestR6StartOptimizationRealEtcd(t *testing.T) {
 
 	// Independently verify the actual Manager result belongs to this job
 	// and CBS was the selected optimizer, as in the existing R6 test.
-	resultURL, err := managerJobEndpoint(jobID, true)
+	resultURL, err := buildManagerJobURL(jobID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelopeJSON, err := managerGetJSON(ctx, &http.Client{Timeout: 10 * time.Second}, resultURL)
+	envelopeJSON, err := sendManagerGetRequest(ctx, &http.Client{Timeout: 10 * time.Second}, resultURL)
 	if err != nil {
 		t.Fatal(err)
 	}

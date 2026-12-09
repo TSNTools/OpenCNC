@@ -4,6 +4,7 @@ package internalOptimizer
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -106,14 +107,60 @@ func executeJob(
 		return nil, fmt.Errorf("Optimization job submission to manager failed: %w", err)
 	}
 
-	resultJSON, err := waitForCompletedManagerResult(
-		ctx, receipt.JobID, timings,
+	// Initialize Manager communication.
+	managerCtx, cancel := context.WithTimeout(ctx, managerPollTimeout)
+	defer cancel() // to ensures that the context is cancelled even if executeJob() returns early because of an error.
+
+	client := &http.Client{Timeout: managerGetTimeout}
+
+	// Wait for job completion.
+	started := time.Now()
+	err = waitForManagerJobCompletion(
+		managerCtx, client, receipt.JobID,
 	)
+	timings.recordStageTiming("oaas_wait_ms", started, err == nil)
 	if err != nil {
-		return nil, fmt.Errorf("optimization result retrieval failed: %w", err)
+		return nil, fmt.Errorf("Manager job completion failed: %w", err)
 	}
 
-	started := time.Now()
+	// Retrieve the completed Manager result.
+	started = time.Now()
+	body, err := fetchManagerJobResult(
+		managerCtx, client, receipt.JobID,
+	)
+	timings.recordStageTiming(
+		"oaas_result_retrieve_ms", started, err == nil,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("Manager result retrieval failed: %w", err)
+	}
+
+	// Optionally capture the raw Manager response.
+	if os.Getenv("OAAS_CAPTURE_INPUTS") == "1" {
+		captureManagerResponse(body, receipt.JobID)
+	}
+
+	// Parse the Manager response.
+	started = time.Now()
+	resultJSON, err := parseCompletedManagerResult(
+		body, receipt.JobID,
+	)
+	timings.recordStageTiming(
+		"oaas_result_parse_ms", started, err == nil,
+	)
+
+	cancel()
+
+	if err != nil {
+		return nil, fmt.Errorf("Manager result parsing failed: %w", err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf(
+			"optimization result retrieval failed: %w", err,
+		)
+	}
+
+	started = time.Now()
 	validationContext, err := loadResponseValidationContext(receipt.JobID)
 	timings.recordStageTiming(
 		"oaas_response_context_ms", started, err == nil,

@@ -1,3 +1,5 @@
+// communication with the OaaS Manager,
+// including HTTP requests, job status polling, response retrieval and Manager-specific response parsing.
 package internalOptimizer
 
 import (
@@ -14,9 +16,7 @@ import (
 	"time"
 )
 
-// submitOaaSRequest submits an optimization job.
-// HTTP 202 indicates acceptance, not successful optimization.
-// Job completion is handled separately.
+// submitOaaSRequest submits an optimization job. HTTP 202 indicates acceptance, not successful optimization. kob completion is handled separately.
 func submitOaaSRequest(ctx context.Context, requestJSON []byte) ([]byte, error) {
 	url := os.Getenv("OAAS_MANAGER_JOBS_URL")
 	if url == "" {
@@ -83,10 +83,8 @@ const (
 
 var managerSafeJobID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// managerJobEndpoint constructs a URL beneath OAAS_MANAGER_JOBS_URL, which
-// already identifies the Manager's /api/v1/jobs collection. A job ID must
-// never be allowed to change the requested URL path.
-func managerJobEndpoint(jobID string, result bool) (string, error) {
+// only generates a valid manager endpoint URL. does not send any HTTP requests.
+func buildManagerJobURL(jobID string, result bool) (string, error) {
 	if !managerSafeJobID.MatchString(jobID) {
 		return "", fmt.Errorf("invalid Manager job ID")
 	}
@@ -105,10 +103,7 @@ func managerJobEndpoint(jobID string, result bool) (string, error) {
 	return url.JoinPath(base, jobID)
 }
 
-// managerGetJSON retrieves a bounded JSON response without logging raw
-// Manager payloads. Failures are reported explicitly rather than treated as
-// completed optimization.
-func managerGetJSON(ctx context.Context, client *http.Client, endpoint string) ([]byte, error) {
+func sendManagerGetRequest(ctx context.Context, client *http.Client, endpoint string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create Manager GET request: %w", err)
@@ -168,100 +163,64 @@ func parseManagerJobStatus(data []byte, expectedJobID string) (string, error) {
 }
 
 func fetchManagerJobStatus(ctx context.Context, client *http.Client, jobID string) (string, error) {
-	endpoint, err := managerJobEndpoint(jobID, false)
+	endpoint, err := buildManagerJobURL(jobID, false)
 	if err != nil {
 		return "", err
 	}
-	body, err := managerGetJSON(ctx, client, endpoint)
+	body, err := sendManagerGetRequest(ctx, client, endpoint)
 	if err != nil {
 		return "", err
 	}
 	return parseManagerJobStatus(body, jobID)
 }
 
-func fetchCompletedManagerJobResultWithTimings(ctx context.Context, client *http.Client, jobID string, timings *oaasTimingRecorder) (json.RawMessage, error) {
-	started := time.Now()
-	endpoint, err := managerJobEndpoint(jobID, true)
-	if err != nil {
-		timings.recordStageTiming("oaas_result_retrieve_ms", started, false)
-		return nil, err
-	}
-	body, err := managerGetJSON(ctx, client, endpoint)
-	timings.recordStageTiming("oaas_result_retrieve_ms", started, err == nil)
+func fetchManagerJobResult(
+	ctx context.Context,
+	client *http.Client,
+	jobID string,
+) ([]byte, error) {
+
+	endpoint, err := buildManagerJobURL(jobID, true)
 	if err != nil {
 		return nil, err
 	}
 
-	if os.Getenv("OAAS_CAPTURE_INPUTS") == "1" {
-		capture, captureErr := os.CreateTemp(
-			"", "oaas-manager-response-*.json",
-		)
-
-		if captureErr != nil {
-			fmt.Printf(
-				"[OAAS-CAPTURE] Manager response capture failed: %v\n",
-				captureErr,
-			)
-		} else {
-			_, writeErr := capture.Write(body)
-			closeErr := capture.Close()
-
-			if writeErr != nil || closeErr != nil {
-				_ = os.Remove(capture.Name())
-				fmt.Printf(
-					"[OAAS-CAPTURE] Manager response capture failed: "+
-						"write=%v close=%v\n",
-					writeErr, closeErr,
-				)
-			} else {
-				fmt.Printf(
-					"[OAAS-CAPTURE] Manager response JSON saved in %s jobID=%s\n",
-					capture.Name(), jobID,
-				)
-			}
-		}
-	}
-	// This parser checks the job ID and completed status before extracting
-	// optimizerResult. Parsing is timed separately from HTTP retrieval.
-	started = time.Now()
-	result, err := parseCompletedManagerResult(body, jobID)
-	timings.recordStageTiming("oaas_result_parse_ms", started, err == nil)
-	return result, err
+	return sendManagerGetRequest(ctx, client, endpoint)
 }
 
-func waitForCompletedManagerResult(ctx context.Context, jobID string, timings *oaasTimingRecorder) (json.RawMessage, error) {
-	started := time.Now()
-	waitFinished := false
-	defer func() {
-		if !waitFinished {
-			timings.recordStageTiming("oaas_wait_ms", started, false)
-		}
-	}()
-	ctx, cancel := context.WithTimeout(ctx, managerPollTimeout)
-	defer cancel()
-	client := &http.Client{Timeout: managerGetTimeout}
+func waitForManagerJobCompletion(
+	ctx context.Context,
+	client *http.Client,
+	jobID string,
+) error {
 
 	for {
 		status, err := fetchManagerJobStatus(ctx, client, jobID)
 		if err != nil {
-			return nil, fmt.Errorf("Manager job status: %w", err)
+			return fmt.Errorf("Manager job status: %w", err)
 		}
+
 		switch status {
 		case "COMPLETED":
-			timings.recordStageTiming("oaas_wait_ms", started, true)
-			waitFinished = true
-			return fetchCompletedManagerJobResultWithTimings(ctx, client, jobID, timings)
+			return nil
+
 		case "FAILED", "CANCELLED", "CANCELED", "TIMED_OUT", "EXPIRED":
-			return nil, fmt.Errorf("Manager job %s ended with status %s", jobID, status)
+			return fmt.Errorf(
+				"Manager job %s ended with status %s",
+				jobID, status,
+			)
 		}
 
 		timer := time.NewTimer(managerPollInterval)
+
 		select {
 		case <-ctx.Done():
-			if !timer.Stop() {
-				<-timer.C
-			}
-			return nil, fmt.Errorf("Manager job %s did not complete: %w", jobID, ctx.Err())
+			timer.Stop()
+			return fmt.Errorf(
+				"Manager job %s did not complete: %w",
+				jobID, ctx.Err(),
+			)
+
 		case <-timer.C:
 		}
 	}

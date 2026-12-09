@@ -269,7 +269,7 @@ func TestSubmitOaaSRequestConnectionFailure(t *testing.T) {
 }
 
 // Consolidated from manager_poll_test.go
-func TestManagerJobEndpoint(t *testing.T) {
+func TestbuildManagerJobURL(t *testing.T) {
 	t.Setenv("OAAS_MANAGER_JOBS_URL", "http://example.invalid/api/v1/jobs/")
 	for _, tt := range []struct {
 		result bool
@@ -278,13 +278,13 @@ func TestManagerJobEndpoint(t *testing.T) {
 		{false, "http://example.invalid/api/v1/jobs/job_001"},
 		{true, "http://example.invalid/api/v1/jobs/job_001/result"},
 	} {
-		got, err := managerJobEndpoint("job_001", tt.result)
+		got, err := buildManagerJobURL("job_001", tt.result)
 		if err != nil || got != tt.want {
 			t.Fatalf("endpoint=%q, err=%v; expected %q", got, err, tt.want)
 		}
 	}
 	for _, bad := range []string{"", "../other", "job/other", "a?b"} {
-		if _, err := managerJobEndpoint(bad, false); err == nil {
+		if _, err := buildManagerJobURL(bad, false); err == nil {
 			t.Fatalf("job ID %q should be rejected", bad)
 		}
 	}
@@ -313,7 +313,7 @@ func TestParseManagerJobStatus(t *testing.T) {
 	}
 }
 
-func TestWaitForCompletedManagerResult(t *testing.T) {
+func TestwaitForManagerJobCompletion(t *testing.T) {
 	var calls atomic.Int32
 	var resultCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -336,7 +336,7 @@ func TestWaitForCompletedManagerResult(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	result, err := waitForCompletedManagerResult(context.Background(), "job-1")
+	result, err := waitForManagerJobCompletion(context.Background(), "job-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestWaitForFailedManagerJobDoesNotFetchResult(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	_, err := waitForCompletedManagerResult(context.Background(), "job-1")
+	_, err := waitForManagerJobCompletion(context.Background(), "job-1")
 	if err == nil || !strings.Contains(err.Error(), "FAILED") || resultCalls.Load() != 0 {
 		t.Fatalf("failed job must not yield optimizer result: err=%v resultCalls=%d", err, resultCalls.Load())
 	}
@@ -375,7 +375,7 @@ func TestWaitForCompletedManagerResultRejectsWrongResultJob(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	if _, err := waitForCompletedManagerResult(context.Background(), "job-1"); err == nil {
+	if _, err := waitForManagerJobCompletion(context.Background(), "job-1"); err == nil {
 		t.Fatal("mismatched result job ID must be rejected")
 	}
 }
@@ -388,7 +388,7 @@ func TestWaitForManagerResultHonorsCancellation(t *testing.T) {
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	_, err := waitForCompletedManagerResult(ctx, "job-1")
+	_, err := waitForManagerJobCompletion(ctx, "job-1")
 	if err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
 		t.Fatalf("expected caller deadline to stop polling, got %v", err)
 	}
@@ -400,7 +400,7 @@ func TestManagerHTTPFailures(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	_, err := waitForCompletedManagerResult(context.Background(), "job-1")
+	_, err := waitForManagerJobCompletion(context.Background(), "job-1")
 	if err == nil || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Fatalf("expected status HTTP 500 error, got %v", err)
 	}

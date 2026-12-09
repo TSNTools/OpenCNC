@@ -476,11 +476,11 @@ func runLiveManagerCBSFullWorkflow(t *testing.T, realEtcd bool) {
 
 	// Independently inspect the completed Manager envelope to establish
 	// which optimizer the live Manager selected for this particular job.
-	resultURL, err := managerJobEndpoint(jobID, true)
+	resultURL, err := buildManagerJobURL(jobID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelopeBytes, err := managerGetJSON(ctx, &http.Client{Timeout: 10 * time.Second}, resultURL)
+	envelopeBytes, err := sendManagerGetRequest(ctx, &http.Client{Timeout: 10 * time.Second}, resultURL)
 	if err != nil {
 		t.Fatalf("retrieve completed Manager envelope for audit: %v", err)
 	}
