@@ -30,6 +30,8 @@ func StartOptimization(
 	task *optimizer.OptimizationTask,
 	allRequestData []*uni.Request,
 ) (*forwarding_plane.ForwardingPlaneModel, error) {
+	// initialize timing measurements.
+	totalStarted := time.Now()
 
 	captureEnabled := os.Getenv("OAAS_CAPTURE_INPUTS") == "1"
 	if captureEnabled {
@@ -42,20 +44,18 @@ func StartOptimization(
 		)
 	}
 
-	// initialize timing measurements.
-	totalStarted := time.Now()
-	dataStarted := totalStarted
 	timings := newOAASTimingRecorder(obs)
 	completed := false
 
 	defer func() {
 		timings.recordStageTiming(
-			"oaas_cnc_total_ms", totalStarted, completed,
+			"oaas_cnc_end_to_end_ms", totalStarted, completed,
 		)
 		timings.publishTimingsAsync()
 	}()
 
 	// Retrieve and preserve the original CNC model.
+	dataStarted := time.Now()
 	originalFPM := createForwardingPlaneModel(ctx, obs)
 	if originalFPM == nil {
 		timings.recordStageTiming("oaas_cnc_data_ms", dataStarted, false)
@@ -79,21 +79,20 @@ func StartOptimization(
 		fpm = routedFPM
 	}
 
+	deviceModels, err := loadNodeDeviceModels(fpm)
+	timings.recordStageTiming("oaas_cnc_data_ms", dataStarted, err == nil)
+
+	if err != nil {
+		return nil, fmt.Errorf("OaaS DeviceModel lookup: %w", err)
+	}
+
 	var captureDir string
-	var err error
 
 	if captureEnabled {
 		captureDir, err = captureOptimizationInputs(task, fpm)
 		if err != nil {
 			return nil, fmt.Errorf("input capture: %w", err)
 		}
-	}
-
-	deviceModels, err := loadNodeDeviceModels(fpm)
-	timings.recordStageTiming("oaas_cnc_data_ms", dataStarted, err == nil)
-
-	if err != nil {
-		return nil, fmt.Errorf("OaaS DeviceModel lookup: %w", err)
 	}
 
 	// Execute the complete optimization workflow.

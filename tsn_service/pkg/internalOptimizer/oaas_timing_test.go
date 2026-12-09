@@ -26,6 +26,6 @@ func TestOAASTimingRecorderStages(t *testing.T) {
 
 func TestNilOAASTimingRecorderIsSafe(t *testing.T) {
 	var recorder *oaasTimingRecorder
-	recorder.recordStageTiming("oaas_cnc_total_ms", time.Now(), false)
+	recorder.recordStageTiming("oaas_cnc_end_to_end_ms", time.Now(), false)
 	recorder.publishTimingsAsync()
 }

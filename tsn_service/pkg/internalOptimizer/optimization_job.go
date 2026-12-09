@@ -38,22 +38,21 @@ func handleOptimizationRequest(
 
 	started = time.Now()
 	err = requestadapter.ValidateOptimizerRequest(requestJSON)
-	timings.recordStageTiming("oaas_request_validation_ms", started, err == nil)
+	timings.recordStageTiming("oaas_shared_request_validation_ms", started, err == nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("optimization request failed shared contract validation; the request was not submitted: %w", err)
 	}
 
-	// Preserve the native FPM before submission; it is never reconstructed.
 	started = time.Now()
 	snapshotID, err := saveNativeFPM(fpm)
-	timings.recordStageTiming("oaas_snapshot_ms", started, err == nil)
+	timings.recordStageTiming("oaas_fpm_snapshot_save_ms", started, err == nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("could not save the original forwarding-plane model before submitting the request: %w", err)
 	}
 
 	started = time.Now()
 	response, err := submitOaaSRequest(ctx, requestJSON)
-	timings.recordStageTiming("oaas_submission_ms", started, err == nil)
+	timings.recordStageTiming("oaas_request_submission_ms", started, err == nil)
 	if err != nil {
 		return nil, snapshotID, fmt.Errorf("could not submit the optimization request to the Manager or receive its acknowledgment: %w", err)
 	}
@@ -67,6 +66,7 @@ func handleOptimizationRequest(
 	if timings != nil {
 		timings.jobID = receipt.JobID
 	}
+
 	if os.Getenv("OAAS_CAPTURE_INPUTS") == "1" {
 		fmt.Printf(
 			"[OAAS-CAPTURE] Manager receipt: taskID=%s jobID=%s status=%s\n",
@@ -75,6 +75,7 @@ func handleOptimizationRequest(
 			receipt.Status,
 		)
 	}
+
 	started = time.Now()
 	if err := linkJobToNativeFPM(receipt.JobID, snapshotID); err != nil {
 		timings.recordStageTiming("oaas_job_bookkeeping_ms", started, false)
@@ -86,11 +87,13 @@ func handleOptimizationRequest(
 		timings.recordStageTiming("oaas_job_bookkeeping_ms", started, false)
 		return nil, snapshotID, fmt.Errorf("Manager accepted job %q, but the CNC could not save the submitted request for later result validation: %w", receipt.JobID, err)
 	}
+
 	timings.recordStageTiming("oaas_job_bookkeeping_ms", started, true)
+
 	return receipt, snapshotID, nil
 }
 
-func retrieveOptimizationResult(
+func handleOptimizationResultRetrieval(
 	ctx context.Context,
 	client *http.Client,
 	jobID string,
@@ -102,7 +105,7 @@ func retrieveOptimizationResult(
 	body, err := fetchManagerJobResult(ctx, client, jobID)
 
 	timings.recordStageTiming(
-		"oaas_result_retrieve_ms", started, err == nil,
+		"oaas_result_retrieval_ms", started, err == nil,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("result retrieval: %w", err)
@@ -117,7 +120,7 @@ func retrieveOptimizationResult(
 	resultJSON, err := parseCompletedManagerResult(body, jobID)
 
 	timings.recordStageTiming(
-		"oaas_result_parse_ms", started, err == nil,
+		"oaas_result_extraction_ms", started, err == nil,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("result parsing: %w", err)
@@ -159,33 +162,38 @@ func validateOptimizationResult(
 	return validated, nil
 }
 
-func prepareNativeFPMChanges(
+func validateAndPrepareNativeFPMChanges(
 	validated *validatedOptimizationResult,
 	timings *oaasTimingRecorder,
 ) (*forwardingplane.ForwardingPlaneModel, *preparedNativeChanges, error) {
 
+	// Extract changes and perform preliminary native checks.
+	started := time.Now()
+
 	changes, err := extractResponseChanges(validated.OptimizerResult)
 	if err != nil {
+		timings.recordStageTiming(
+			"oaas_native_precheck_ms", started, false,
+		)
 		return nil, nil, err
 	}
-
-	started := time.Now()
 
 	err = validateNativeChanges(validated.OriginalFPM, changes)
 
 	timings.recordStageTiming(
-		"oaas_native_validation_ms", started, err == nil,
+		"oaas_native_precheck_ms", started, err == nil,
 	)
 	if err != nil {
 		return nil, nil, err
 	}
 
+	// Clone the preserved FPM and prepare native changes.
 	started = time.Now()
 
 	updated, err := cloneFPM(validated.OriginalFPM)
 	if err != nil {
 		timings.recordStageTiming(
-			"oaas_native_prepare_ms", started, false,
+			"oaas_native_fpm_prepare_ms", started, false,
 		)
 		return nil, nil, err
 	}
@@ -193,7 +201,7 @@ func prepareNativeFPMChanges(
 	prepared, err := prepareNativeChanges(updated, changes)
 
 	timings.recordStageTiming(
-		"oaas_native_prepare_ms", started, err == nil,
+		"oaas_native_fpm_prepare_ms", started, err == nil,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -201,7 +209,6 @@ func prepareNativeFPMChanges(
 
 	return updated, prepared, nil
 }
-
 func executeJob(
 	ctx context.Context,
 	task *optimizer.OptimizationTask,
@@ -232,14 +239,14 @@ func executeJob(
 	err = waitForManagerJobCompletion(
 		managerCtx, client, receipt.JobID,
 	)
-	timings.recordStageTiming("oaas_wait_ms", started, err == nil)
+	timings.recordStageTiming("oaas_job_completion_wait_ms", started, err == nil)
 
 	if err != nil {
 		return nil, fmt.Errorf("stage 2 - could not confirm that the Manager job completed (job %q): %w", receipt.JobID, err)
 	}
 
 	// Stage 3: Retrieve result.
-	resultJSON, err := retrieveOptimizationResult(
+	resultJSON, err := handleOptimizationResultRetrieval(
 		managerCtx, client, receipt.JobID, timings,
 	)
 	cancel()
@@ -257,7 +264,7 @@ func executeJob(
 	}
 
 	// Stage 5: Native validation and preparation.
-	updated, prepared, err := prepareNativeFPMChanges(
+	updated, prepared, err := validateAndPrepareNativeFPMChanges(
 		validated, timings,
 	)
 	if err != nil {

@@ -56,7 +56,7 @@ const cbsUpdateFixture = `{"status":"success","solution":{"changes":{"configurat
 func applyResponseForTest(
 	validated *validatedOptimizationResult,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
-	updated, prepared, err := prepareNativeFPMChanges(validated, nil)
+	updated, prepared, err := validateAndPrepareNativeFPMChanges(validated, nil)
 	if err != nil {
 		return nil, err
 	}

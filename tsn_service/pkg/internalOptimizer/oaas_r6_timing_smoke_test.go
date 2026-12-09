@@ -59,18 +59,18 @@ func TestLiveManagerCBSTimingMetrics(t *testing.T) {
 
 	want := []string{
 		"oaas_request_build_ms",
-		"oaas_request_validation_ms",
-		"oaas_snapshot_ms",
-		"oaas_submission_ms",
+		"oaas_shared_request_validation_ms",
+		"oaas_fpm_snapshot_save_ms",
+		"oaas_request_submission_ms",
 		"oaas_ack_parse_ms",
 		"oaas_job_bookkeeping_ms",
-		"oaas_wait_ms",
-		"oaas_result_retrieve_ms",
-		"oaas_result_parse_ms",
+		"oaas_job_completion_wait_ms",
+		"oaas_result_retrieval_ms",
+		"oaas_result_extraction_ms",
 		"oaas_preserved_data_load_ms",
 		"oaas_shared_response_validation_ms",
-		"oaas_native_validation_ms",
-		"oaas_native_prepare_ms",
+		"oaas_native_precheck_ms",
+		"oaas_native_fpm_prepare_ms",
 		"oaas_fpm_apply_ms",
 	}
 	seen := make(map[string]bool)

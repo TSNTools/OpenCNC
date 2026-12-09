@@ -239,18 +239,18 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 	}
 	expectedMetrics := []string{
 		"oaas_request_build_ms",
-		"oaas_request_validation_ms",
-		"oaas_snapshot_ms",
-		"oaas_submission_ms",
+		"oaas_shared_request_validation_ms",
+		"oaas_fpm_snapshot_save_ms",
+		"oaas_request_submission_ms",
 		"oaas_ack_parse_ms",
 		"oaas_job_bookkeeping_ms",
-		"oaas_wait_ms",
-		"oaas_result_retrieve_ms",
-		"oaas_result_parse_ms",
+		"oaas_job_completion_wait_ms",
+		"oaas_result_retrieval_ms",
+		"oaas_result_extraction_ms",
 		"oaas_preserved_data_load_ms",
 		"oaas_shared_response_validation_ms",
-		"oaas_native_validation_ms",
-		"oaas_native_prepare_ms",
+		"oaas_native_precheck_ms",
+		"oaas_native_fpm_prepare_ms",
 		"oaas_fpm_apply_ms",
 	}
 
@@ -278,11 +278,11 @@ func TestResponseFailureClassification(t *testing.T) {
 	saveResponseContextForTest(t, jobID, requestJSON, fpm)
 
 	tests := []struct {
-		name         string
-		status       string
-		schema       string
-		includeError bool
-		wantError    bool
+		name                 string
+		status               string
+		schema               string
+		includeError         bool
+		wantError            bool
 		wantOptimizerFailure bool
 		wantSharedFailure    bool
 	}{
@@ -292,32 +292,32 @@ func TestResponseFailureClassification(t *testing.T) {
 			schema: "1.3",
 		},
 		{
-			name:         "no solution found",
-			status:       "noSolutionFound",
-			schema:       "1.3",
-			wantError:    true,
+			name:                 "no solution found",
+			status:               "noSolutionFound",
+			schema:               "1.3",
+			wantError:            true,
 			wantOptimizerFailure: true,
 		},
 		{
-			name:         "optimizer failed",
-			status:       "failed",
-			schema:       "1.3",
-			includeError: true,
-			wantError:    true,
+			name:                 "optimizer failed",
+			status:               "failed",
+			schema:               "1.3",
+			includeError:         true,
+			wantError:            true,
 			wantOptimizerFailure: true,
 		},
 		{
-			name:      "failed without error details",
-			status:    "failed",
-			schema:    "1.3",
-			wantError: true,
+			name:              "failed without error details",
+			status:            "failed",
+			schema:            "1.3",
+			wantError:         true,
 			wantSharedFailure: true,
 		},
 		{
-			name:      "invalid schema version",
-			status:    "noSolutionFound",
-			schema:    "2.0",
-			wantError: true,
+			name:              "invalid schema version",
+			status:            "noSolutionFound",
+			schema:            "2.0",
+			wantError:         true,
 			wantSharedFailure: true,
 		},
 	}
