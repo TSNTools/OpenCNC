@@ -189,7 +189,7 @@ func TestLiveManagerCBSInitialConfigurationCycle(t *testing.T) {
 	}
 
 	// REAL OpenCNC adapter + shared Go request validation.
-	requestJSON, err := buildOaaSRequestWithDeviceModels(&task, &fpm, nil)
+	requestJSON, err := buildOaaSRequest(&task, &fpm, nil)
 	if err != nil {
 		t.Fatalf("Go request construction failed: %v", err)
 	}
@@ -420,7 +420,7 @@ func runLiveManagerCBSFullWorkflow(t *testing.T, realEtcd bool) {
 	before := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
 	// The independently generated expected request must exactly match the
 	// bytes later loaded from the store for this submitted job.
-	expectedRequestJSON, err := buildOaaSRequestWithDeviceModels(task, original, nil)
+	expectedRequestJSON, err := buildOaaSRequest(task, original, nil)
 	if err != nil {
 		t.Fatalf("build expected OptimizerRequest: %v", err)
 	}

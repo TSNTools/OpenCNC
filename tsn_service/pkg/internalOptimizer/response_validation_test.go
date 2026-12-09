@@ -73,7 +73,7 @@ func originalRequestAndSnapshotForResponseTest(t *testing.T) ([]byte, *forwardin
 	if err := protojson.Unmarshal(planeJSON, &fpm); err != nil {
 		t.Fatal(err)
 	}
-	requestJSON, err := buildOaaSRequest(&task, &fpm)
+	requestJSON, err := buildOaaSRequest(&task, &fpm, nil)
 	if err != nil {
 		t.Fatalf("build fixture request: %v", err)
 	}

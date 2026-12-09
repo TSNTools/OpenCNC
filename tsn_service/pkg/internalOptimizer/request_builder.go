@@ -10,15 +10,7 @@ import (
 	"fmt"
 )
 
-// Convenience wrapper for request construction without device models.
 func buildOaaSRequest(
-	task *optimizer.OptimizationTask,
-	fpm *forwarding_plane.ForwardingPlaneModel,
-
-) ([]byte, error) {
-	return buildOaaSRequestWithDeviceModels(task, fpm, nil)
-}
-func buildOaaSRequestWithDeviceModels(
 	task *optimizer.OptimizationTask,
 	fpm *forwarding_plane.ForwardingPlaneModel,
 	deviceModels map[string]*devicemodelregistry.DeviceModel,
