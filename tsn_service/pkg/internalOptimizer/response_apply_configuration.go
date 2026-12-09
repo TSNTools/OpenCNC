@@ -70,28 +70,6 @@ func prepareTopologyConfiguration(
 	return config, nil
 }
 
-func applyConfigurationChanges(
-	model *forwardingplane.ForwardingPlaneModel,
-	changes map[string]json.RawMessage,
-) error {
-
-	raw, exists := changes["configuration"]
-	if !exists {
-		return nil
-	}
-
-	config, err := prepareTopologyConfiguration(model, raw)
-	if err != nil {
-		return err
-	}
-
-	if config != nil {
-		model.Configuration = config
-	}
-
-	return nil
-}
-
 func decodeConfigurationChanges(
 	raw json.RawMessage,
 ) ([]responseNodeDelta, error) {
