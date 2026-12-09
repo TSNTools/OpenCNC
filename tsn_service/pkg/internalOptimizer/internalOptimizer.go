@@ -94,7 +94,7 @@ func StartOptimization(
 	}
 
 	// Execute the complete optimization workflow.
-	updated, err := executeOptimizationJobWithTimings(
+	updated, err := executeJob(
 		ctx, task, fpm, deviceModels, timings, allRequestData...,
 	)
 

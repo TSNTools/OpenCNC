@@ -46,7 +46,7 @@ func TestLiveManagerCBSTimingMetrics(t *testing.T) {
 	recorder := newOAASTimingRecorder(obs)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	updated, err := executeOptimizationJobWithTimings(ctx, task, original, nil, recorder)
+	updated, err := executeJob(ctx, task, original, nil, recorder)
 	if err != nil {
 		t.Fatalf("live R6 workflow with recorder: %v", err)
 	}

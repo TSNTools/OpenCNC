@@ -229,12 +229,7 @@ func fetchCompletedManagerJobResultWithTimings(ctx context.Context, client *http
 	return result, err
 }
 
-// Wait for a COMPLETED Manager status, then retrieve the result separately.
-func waitForCompletedManagerResult(ctx context.Context, jobID string) (json.RawMessage, error) {
-	return waitForCompletedManagerResultWithTimings(ctx, jobID, nil)
-}
-
-func waitForCompletedManagerResultWithTimings(ctx context.Context, jobID string, timings *oaasTimingRecorder) (json.RawMessage, error) {
+func waitForCompletedManagerResult(ctx context.Context, jobID string, timings *oaasTimingRecorder) (json.RawMessage, error) {
 	started := time.Now()
 	waitFinished := false
 	defer func() {

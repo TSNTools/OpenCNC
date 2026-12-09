@@ -33,10 +33,10 @@ func submitOptimizationJobWithObservability(
 ) (*ManagerJobReceipt, string, error) {
 	timings := newOAASTimingRecorder(obs)
 	defer timings.publishTimingsAsync()
-	return submitOptimizationJobWithTimings(ctx, task, fpm, deviceModels, timings)
+	return submitJob(ctx, task, fpm, deviceModels, timings)
 }
 
-func submitOptimizationJobWithTimings(
+func submitJob(
 	ctx context.Context,
 	task *optimizer.OptimizationTask,
 	fpm *forwardingplane.ForwardingPlaneModel,
@@ -124,10 +124,10 @@ func executeOptimizationJobWithObservability(
 ) (*forwardingplane.ForwardingPlaneModel, error) {
 	timings := newOAASTimingRecorder(obs)
 	defer timings.publishTimingsAsync()
-	return executeOptimizationJobWithTimings(ctx, task, fpm, deviceModels, timings)
+	return executeJob(ctx, task, fpm, deviceModels, timings)
 }
 
-func executeOptimizationJobWithTimings(
+func executeJob(
 	ctx context.Context,
 	task *optimizer.OptimizationTask,
 	fpm *forwardingplane.ForwardingPlaneModel,
@@ -135,19 +135,33 @@ func executeOptimizationJobWithTimings(
 	timings *oaasTimingRecorder,
 	uniRequests ...*uni.Request,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
-	receipt, _, err := submitOptimizationJobWithTimings(ctx, task, fpm, deviceModels, timings, uniRequests...)
+	receipt, _, err := submitJob(
+		ctx, task, fpm, deviceModels, timings, uniRequests...,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("submit optimization job: %w", err)
 	}
-	validated, err := waitAndValidateOptimizationResultWithTimings(ctx, receipt.JobID, timings)
+
+	resultJSON, err := waitForCompletedManagerResult(
+		ctx, receipt.JobID, timings,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("retrieve and validate optimization result for job %s: %w", receipt.JobID, err)
+		return nil, fmt.Errorf("retrieve optimization result: %w", err)
 	}
+
+	validated, err := validateOptimizationResult(
+		receipt.JobID, resultJSON, timings,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("validate optimization result: %w", err)
+	}
+
 	started := time.Now()
 	updated, err := applyValidatedOptimizerResponse(validated)
 	timings.recordStageTiming("oaas_fpm_apply_ms", started, err == nil)
 	if err != nil {
-		return nil, fmt.Errorf("apply validated optimization result for job %s: %w", receipt.JobID, err)
+		return nil, fmt.Errorf("apply validated optimization result: %w", err)
 	}
+
 	return updated, nil
 }

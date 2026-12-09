@@ -5,7 +5,6 @@ package internalOptimizer
 import (
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,6 +83,7 @@ func validateRetrievedOptimizerPayload(
 	return validateOptimizerPayload(optimizerJSON, validationContext)
 }
 
+// what the optimizer was originally asked to optimize.
 func loadResponseValidationContext(jobID string) (*responseValidationContext, error) {
 	requestJSON, err := loadJobRequest(jobID)
 	if err != nil {
@@ -164,23 +164,18 @@ func validateOptimizerPayload(
 	}, nil
 }
 
-func waitAndValidateOptimizationResultWithTimings(
-	ctx context.Context,
+func validateOptimizationResult(
 	jobID string,
+	resultJSON []byte,
 	timings *oaasTimingRecorder,
 ) (*validatedOptimizationResult, error) {
-
-	resultJSON, err := waitForCompletedManagerResultWithTimings(
-		ctx, jobID, timings,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("retrieve completed Manager result: %w", err)
-	}
 
 	// Load the saved response validation context.
 	started := time.Now()
 	validationContext, err := loadResponseValidationContext(jobID)
-	timings.recordStageTiming("oaas_response_context_ms", started, err == nil)
+	timings.recordStageTiming(
+		"oaas_response_context_ms", started, err == nil,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +185,9 @@ func waitAndValidateOptimizationResultWithTimings(
 	validated, err := validateOptimizerPayload(
 		resultJSON, validationContext,
 	)
-	timings.recordStageTiming("oaas_response_validation_ms", started, err == nil)
+	timings.recordStageTiming(
+		"oaas_response_validation_ms", started, err == nil,
+	)
 
 	return validated, err
 }
