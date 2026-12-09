@@ -103,14 +103,14 @@ func executeJob(
 		usePredefinedRoutes, uniRequests...,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("submit optimization job: %w", err)
+		return nil, fmt.Errorf("Optimization job submission to manager failed: %w", err)
 	}
 
 	resultJSON, err := waitForCompletedManagerResult(
 		ctx, receipt.JobID, timings,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("retrieve optimization result: %w", err)
+		return nil, fmt.Errorf("optimization result retrieval failed: %w", err)
 	}
 
 	started := time.Now()
