@@ -30,6 +30,7 @@ type nativeAdditionConfiguration struct {
 	nativeStreamConfigurationUpdate
 
 	PCP      *uint32         `json:"pcp"`
+	VlanID   *uint32         `json:"vlanId"`
 	Enabled  *bool           `json:"enabled"`
 	StreamID *nativeStreamID `json:"streamId"`
 }
@@ -245,6 +246,17 @@ func validateAdditionConfiguration(
 	if update.PCP != nil && current != nil &&
 		current.Pcp != nil && *current.Pcp != *update.PCP {
 		return fmt.Errorf("conflicting native PCP: received priority %d, expected the saved priority %d", *update.PCP, *current.Pcp)
+	}
+
+	// Accept the echoed VLAN only; native VLAN modifications are not supported.
+	// prepareStreamConfiguration preserves the VLAN when cloning the saved configuration.
+	if update.VlanID != nil {
+		if current == nil || current.VlanId == nil {
+			return fmt.Errorf("cannot reconcile returned VLAN ID %d: the saved native VLAN is absent", *update.VlanID)
+		}
+		if *current.VlanId != *update.VlanID {
+			return fmt.Errorf("conflicting native VLAN: received VLAN ID %d, expected the saved VLAN ID %d", *update.VlanID, *current.VlanId)
+		}
 	}
 
 	return nil

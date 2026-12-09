@@ -86,8 +86,13 @@ func marshalStagedResponse(t *testing.T, result map[string]any) string {
 
 func TestApplyStagedAdditionsTwoStreamsNoDuplicatesAndPreservation(t *testing.T) {
 	original := stagedTwoStreamOriginal()
+	original.Streams[0].Configuration.VlanId = proto.Uint32(100)
+	original.Streams[1].Configuration.VlanId = proto.Uint32(200)
 	before := proto.Clone(original)
-	payload := marshalStagedResponse(t, stagedTwoStreamResponse())
+	result := stagedTwoStreamResponse()
+	stagedAdditionConfig(result, 0)["vlanId"] = 100
+	// The second addition omits vlanId; its saved VLAN must also be preserved.
+	payload := marshalStagedResponse(t, result)
 	got, err := applyResponseForTest(validatedFixture(original, payload))
 	if err != nil {
 		t.Fatal(err)
@@ -180,8 +185,16 @@ func TestApplyStagedAdditionsRejectsInvalidWithoutMutation(t *testing.T) {
 		{"conflicting original PCP", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			stagedAdditionConfig(r, 0)["pcp"] = 6
 		}, "conflicting native PCP"},
-		{"unexpected configuration field", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
+		{"conflicting original VLAN", func(r map[string]any, fpm *forwardingplane.ForwardingPlaneModel) {
+			fpm.Streams[0].Configuration.VlanId = proto.Uint32(100)
+			stagedAdditionConfig(r, 0)["vlanId"] = 200
+		}, "conflicting native VLAN"},
+		{"missing original VLAN", func(r map[string]any, fpm *forwardingplane.ForwardingPlaneModel) {
+			fpm.Streams[1].Configuration.VlanId = nil
 			stagedAdditionConfig(r, 1)["vlanId"] = 100
+		}, "saved native VLAN is absent"},
+		{"unexpected configuration field", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
+			stagedAdditionConfig(r, 1)["unexpectedField"] = 100
 		}, "unknown field"},
 		{"missing path", func(r map[string]any, _ *forwardingplane.ForwardingPlaneModel) {
 			delete(stagedAdditionConfig(r, 0), "path")
