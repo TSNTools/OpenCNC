@@ -1,16 +1,16 @@
 package internalOptimizer
 
 import (
+	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
+	optimizationcontract "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
-
-	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
-	optimizationcontract "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -242,5 +242,117 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 		if sample.name != name || sample.status != "success" {
 			t.Fatalf("unexpected timing sample: %+v", sample)
 		}
+	}
+}
+
+func TestResponseFailureClassification(t *testing.T) {
+	useFakeSnapshotStore(t)
+
+	requestJSON, fpm := originalRequestAndSnapshotForResponseTest(t)
+
+	jobID := "job-failure-classification"
+
+	saveResponseContextForTest(t, jobID, requestJSON, fpm)
+
+	tests := []struct {
+		name         string
+		status       string
+		schema       string
+		includeError bool
+		wantError    bool
+		wantFallback bool
+	}{
+		{
+			name:   "successful response",
+			status: "success",
+			schema: "1.3",
+		},
+		{
+			name:         "no solution found",
+			status:       "noSolutionFound",
+			schema:       "1.3",
+			wantError:    true,
+			wantFallback: true,
+		},
+		{
+			name:         "optimizer failed",
+			status:       "failed",
+			schema:       "1.3",
+			includeError: true,
+			wantError:    true,
+			wantFallback: true,
+		},
+		{
+			name:      "failed without error details",
+			status:    "failed",
+			schema:    "1.3",
+			wantError: true,
+		},
+		{
+			name:      "invalid schema version",
+			status:    "noSolutionFound",
+			schema:    "2.0",
+			wantError: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var response map[string]any
+
+			if err := json.Unmarshal(
+				[]byte(successfulNoChangeCBSResponse),
+				&response,
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			response["schemaVersion"] = tc.schema
+			response["status"] = tc.status
+
+			if tc.status != "success" {
+				response["solution"] = nil
+
+				response["outcome"] = map[string]any{
+					"feasibility":          "unknown",
+					"optimality":           "notApplicable",
+					"configurationChanged": false,
+				}
+			}
+
+			if tc.includeError {
+				response["errors"] = []any{
+					map[string]any{
+						"code":    "OPTIMIZATION_FAILED",
+						"message": "Simulated optimizer failure",
+					},
+				}
+			}
+
+			payload, err := json.Marshal(response)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			validated, err := validateRetrievedOptimizerPayload(
+				jobID, payload,
+			)
+
+			if (err != nil) != tc.wantError {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if errors.Is(err, errOptimizerUnsuccessful) != tc.wantFallback {
+				t.Fatalf("incorrect fallback classification: %v", err)
+			}
+
+			if tc.wantError && validated != nil {
+				t.Fatal("unsuccessful response must not be applicable")
+			}
+
+			if !tc.wantError && validated == nil {
+				t.Fatal("expected validated result")
+			}
+		})
 	}
 }
