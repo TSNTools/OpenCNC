@@ -3,16 +3,18 @@
 package internalOptimizer
 
 import (
+	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
-	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
-
 	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
 )
+
+var errOptimizerUnsuccessful = errors.New("optimizer result is not successful")
 
 type responseValidationContext struct {
 	JobID        string
@@ -103,7 +105,7 @@ func waitAndValidateOptimizationResultWithTimings(
 	// Load the saved response validation context.
 	started := time.Now()
 	validationContext, err := loadResponseValidationContext(jobID)
-	timings.record("oaas_response_context_ms", started, err == nil)
+	timings.recordStageTiming("oaas_response_context_ms", started, err == nil)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +115,7 @@ func waitAndValidateOptimizationResultWithTimings(
 	validated, err := validateOptimizerPayload(
 		resultJSON, validationContext,
 	)
-	timings.record("oaas_response_validation_ms", started, err == nil)
+	timings.recordStageTiming("oaas_response_validation_ms", started, err == nil)
 
 	return validated, err
 }
@@ -173,8 +175,22 @@ func validateOptimizerPayload(
 		return nil, fmt.Errorf("decode validated optimizer result status: %w", err)
 	}
 
-	if result.Status != "success" {
-		return nil, fmt.Errorf("optimizer result is not successful (status: %s)", result.Status)
+	switch result.Status {
+	case "success":
+		// Continue with the validated result.
+
+	case "noSolutionFound", "failed":
+		return nil, fmt.Errorf(
+			"%w (status: %s)",
+			errOptimizerUnsuccessful,
+			result.Status,
+		)
+
+	default:
+		return nil, fmt.Errorf(
+			"unexpected optimizer result status: %s",
+			result.Status,
+		)
 	}
 
 	return &validatedOptimizationResult{
