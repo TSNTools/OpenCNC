@@ -45,10 +45,10 @@ func prepareNativeStreamUpdates(
 	var prepared []preparedNativeStreamUpdate
 	seen := make(map[nativeStreamKey]bool)
 
-	for _, update := range updates {
+	for i, update := range updates {
 		if update.StreamID == nil ||
 			update.StreamID.UniqueID == nil {
-			return nil, fmt.Errorf("missing stream identity")
+			return nil, fmt.Errorf("missing stream identity in streams[%d]; streamId and uniqueId are required", i)
 		}
 
 		key := nativeStreamKey{
@@ -57,20 +57,20 @@ func prepareNativeStreamUpdates(
 		}
 
 		if seen[key] {
-			return nil, fmt.Errorf("duplicate stream update: %v", key)
+			return nil, fmt.Errorf("duplicate stream update: MAC %q, unique ID %d; the response updates this stream more than once", key.MacAddress, key.UniqueID)
 		}
 		seen[key] = true
 
 		original, exists := streams[key]
 		if !exists {
-			return nil, fmt.Errorf("unknown native stream: %v", key)
+			return nil, fmt.Errorf("unknown native stream: MAC %q, unique ID %d; no matching stream exists in the saved FPM", key.MacAddress, key.UniqueID)
 		}
 
 		config, err := prepareStreamConfiguration(
 			model, original, update.Configuration,
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("stream MAC %q, unique ID %d: %w", key.MacAddress, key.UniqueID, err)
 		}
 
 		prepared = append(prepared, preparedNativeStreamUpdate{
@@ -92,14 +92,14 @@ func prepareStreamConfiguration(
 		(len(update.Path) == 0 &&
 			update.TimeAwareOffsetNs == nil &&
 			len(update.QueueAssignments) == 0) {
-		return nil, fmt.Errorf("no supported stream configuration changes")
+		return nil, fmt.Errorf("no supported stream configuration changes; expected a path, transmission offset or queue assignments")
 	}
 
 	identity := original.GetDefinition().GetStreamId()
 
 	if cfgID := original.GetConfiguration().GetStreamId(); cfgID != nil &&
 		!proto.Equal(cfgID, identity) {
-		return nil, fmt.Errorf("native stream identity mismatch")
+		return nil, fmt.Errorf("native stream identity mismatch; the saved stream configuration and definition identify different streams")
 	}
 
 	var config *streamconfig.StreamConfiguration
@@ -145,7 +145,7 @@ func convertStreamPath(
 	}
 
 	if len(path) == 0 {
-		return nil, fmt.Errorf("path clearing is not supported")
+		return nil, fmt.Errorf("path clearing is not supported; CNC cannot apply an empty replacement path")
 	}
 
 	hops := make([]*streamconfig.StreamHop, 0, len(path))
@@ -156,7 +156,7 @@ func convertStreamPath(
 			hop.BridgeID == "" ||
 			hop.IngressPortID == "" ||
 			hop.EgressPortID == "" {
-			return nil, fmt.Errorf("invalid stream hop %d", i)
+			return nil, fmt.Errorf("invalid stream hop %d: expected hopNumber %d and nonempty bridgeId, ingressPortId and egressPortId (bridge %q, ingress %q, egress %q)", i, i, hop.BridgeID, hop.IngressPortID, hop.EgressPortID)
 		}
 
 		hops = append(hops, &streamconfig.StreamHop{
@@ -205,7 +205,7 @@ func prepareStreamQueueAssignments(
 		newHop := findUniqueEgressHop(hops, portID)
 
 		if newHop == nil {
-			return fmt.Errorf("stale or ambiguous queue assignment")
+			return fmt.Errorf("stale or ambiguous queue assignment for egress port %q; the port is absent or appears more than once on the new path", portID)
 		}
 
 		if len(config.GetPath()) > 0 {
@@ -213,7 +213,7 @@ func prepareStreamQueueAssignments(
 
 			if oldHop == nil ||
 				oldHop.GetBridgeId() != newHop.GetBridgeId() {
-				return fmt.Errorf("incompatible queue assignment")
+				return fmt.Errorf("incompatible queue assignment for egress port %q; the original hop is missing, ambiguous or belongs to a different bridge", portID)
 			}
 		}
 	}
@@ -227,11 +227,11 @@ func indexNativeStreams(
 
 	streams := make(map[nativeStreamKey]*forwardingplane.StreamModel)
 
-	for _, item := range model.GetStreams() {
+	for i, item := range model.GetStreams() {
 		identity := item.GetDefinition().GetStreamId()
 
 		if identity == nil || identity.GetMacAddress() == "" {
-			return nil, fmt.Errorf("invalid native stream identity")
+			return nil, fmt.Errorf("invalid native stream identity at FPM streams[%d]; the saved stream has no stream ID or MAC address", i)
 		}
 
 		key := nativeStreamKey{
@@ -240,7 +240,7 @@ func indexNativeStreams(
 		}
 
 		if _, exists := streams[key]; exists {
-			return nil, fmt.Errorf("duplicate native stream: %v", key)
+			return nil, fmt.Errorf("duplicate native stream: MAC %q, unique ID %d; the saved FPM contains more than one stream with this identity", key.MacAddress, key.UniqueID)
 		}
 
 		streams[key] = item
@@ -282,7 +282,7 @@ func decodeStreamUpdates(
 
 	if err := decoder.Decode(&updates); err != nil {
 		return nil, fmt.Errorf(
-			"unsupported or invalid stream update: %w", err,
+			"unsupported or invalid stream update; CNC could not decode the returned stream configuration: %w", err,
 		)
 	}
 
@@ -300,14 +300,17 @@ func decodeResponseQueueAssignments(
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&entries); err != nil || entries == nil {
-		return nil, fmt.Errorf("queueAssignments must be an array of native queue assignments")
+	if err := decoder.Decode(&entries); err != nil {
+		return nil, fmt.Errorf("queueAssignments must be an array of native queue assignments: %w", err)
+	}
+	if entries == nil {
+		return nil, fmt.Errorf("queueAssignments must be an array of native queue assignments, not null")
 	}
 
 	assignments := make([]*streamconfig.QueueAssignment, 0, len(entries))
-	for _, entry := range entries {
+	for i, entry := range entries {
 		if entry.EgressPortID == "" || entry.QueueID == nil {
-			return nil, fmt.Errorf("queue assignment requires egressPortId and queueId")
+			return nil, fmt.Errorf("queue assignment at index %d requires a nonempty egressPortId and a queueId", i)
 		}
 		hop := findUniqueEgressHop(path, entry.EgressPortID)
 		if hop == nil {
@@ -331,8 +334,13 @@ func decodeResponseQueueAssignments(
 		}
 		if nodeMatches != 1 || portMatches != 1 || queueCount <= 0 ||
 			uint64(*entry.QueueID) >= uint64(queueCount) {
-			return nil, fmt.Errorf("queue assignment %s/%s/%d cannot be mapped to a physical queue",
-				hop.GetBridgeId(), entry.EgressPortID, *entry.QueueID)
+			if nodeMatches != 1 || portMatches != 1 {
+				return nil, fmt.Errorf("queue assignment %s/%s/%d cannot be mapped to a physical queue; expected one matching node and port, found %d nodes and %d ports", hop.GetBridgeId(), entry.EgressPortID, *entry.QueueID, nodeMatches, portMatches)
+			}
+			if queueCount <= 0 {
+				return nil, fmt.Errorf("queue assignment %s/%s/%d cannot be mapped to a physical queue; the saved port has an invalid queue count (%d)", hop.GetBridgeId(), entry.EgressPortID, *entry.QueueID, queueCount)
+			}
+			return nil, fmt.Errorf("queue assignment %s/%s/%d cannot be mapped to a physical queue; this port supports %d queues, valid queue IDs are 0 to %d", hop.GetBridgeId(), entry.EgressPortID, *entry.QueueID, queueCount, queueCount-1)
 		}
 		assignments = append(assignments, &streamconfig.QueueAssignment{
 			EgressPortId: entry.EgressPortID,
