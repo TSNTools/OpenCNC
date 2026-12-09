@@ -34,29 +34,6 @@ type nativeAdditionConfiguration struct {
 	StreamID *nativeStreamID `json:"streamId"`
 }
 
-// Coordinates staged-stream preparation and application.
-func applyStagedStreamAdditions(
-	model *forwardingplane.ForwardingPlaneModel,
-	raw json.RawMessage,
-) error {
-
-	additions, err := decodeStreamAdditions(raw)
-	if err != nil {
-		return err
-	}
-
-	prepared, err := prepareStreamAdditions(model, additions)
-	if err != nil {
-		return err
-	}
-
-	for _, update := range prepared {
-		update.Stream.Configuration = update.Configuration
-	}
-
-	return nil
-}
-
 // Decodes stream additions from the validated response.
 func decodeStreamAdditions(
 	raw json.RawMessage,
