@@ -88,7 +88,7 @@ func TestLiveManagerCBSTimingMetrics(t *testing.T) {
 	// Completion means an attempt was made, NOT that Kafka stored messages:
 	// OBS_FAIL_OPEN and the existing producer can suppress publication errors.
 	select {
-	case <-recorder.publish():
+	case <-recorder.publishTimingsAsync():
 		t.Logf("Published timing attempts for job %s; Kafka delivery must be checked separately", recorder.jobID)
 	case <-time.After(7 * time.Second):
 		t.Fatal("timing publisher did not finish within the bounded test window")

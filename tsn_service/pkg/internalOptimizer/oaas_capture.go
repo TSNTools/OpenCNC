@@ -1,0 +1,92 @@
+// for debugging and capturing
+package internalOptimizer
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	forwarding_plane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
+	optimizer "OpenCNC/tsn_service/pkg/structures/optimization_contract"
+
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+func captureOptimizationInputs(
+	task *optimizer.OptimizationTask,
+	fpm *forwarding_plane.ForwardingPlaneModel,
+) (string, error) {
+
+	dir, err := os.MkdirTemp("", "oaas-cnc-capture-")
+	if err != nil {
+		return "", err
+	}
+
+	marshal := protojson.MarshalOptions{Indent: "  "}
+
+	taskJSON, err := marshal.Marshal(task)
+	if err != nil {
+		return "", err
+	}
+
+	fpmJSON, err := marshal.Marshal(fpm)
+	if err != nil {
+		return "", err
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(dir, "optimization_task.json"),
+		taskJSON, 0600,
+	); err != nil {
+		return "", err
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(dir, "forwarding_plane.json"),
+		fpmJSON, 0600,
+	); err != nil {
+		return "", err
+	}
+
+	fmt.Printf(
+		"[OAAS-CAPTURE] Input JSON saved in %s\n", dir,
+	)
+
+	return dir, nil
+}
+
+func captureOptimizationOutput(
+	captureDir string,
+	fpm *forwarding_plane.ForwardingPlaneModel,
+) {
+
+	if captureDir == "" {
+		return
+	}
+
+	marshal := protojson.MarshalOptions{Indent: "  "}
+
+	data, err := marshal.Marshal(fpm)
+	if err != nil {
+		fmt.Printf(
+			"[OAAS-CAPTURE] Return capture failed: %v\n", err,
+		)
+		return
+	}
+
+	path := filepath.Join(
+		captureDir,
+		"start_optimization_return.json",
+	)
+
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		fmt.Printf(
+			"[OAAS-CAPTURE] Return capture failed: %v\n", err,
+		)
+		return
+	}
+
+	fmt.Printf(
+		"[OAAS-CAPTURE] Return JSON saved in %s\n", path,
+	)
+}

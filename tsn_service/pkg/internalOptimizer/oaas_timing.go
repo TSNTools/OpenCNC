@@ -35,31 +35,31 @@ func newOAASTimingRecorder(obs *observability.Client) *oaasTimingRecorder {
 	return &oaasTimingRecorder{obs: obs, runID: uuid.NewString()}
 }
 
-func (r *oaasTimingRecorder) record(name string, started time.Time, success bool) {
+func (r *oaasTimingRecorder) recordStageTiming(metricName string, startedAt time.Time, success bool) {
 	if r == nil {
 		return
 	}
-	ended := time.Now()
+	finishedAt := time.Now()
 	status := "success"
 	if !success {
 		status = "failed"
 	}
 	r.samples = append(r.samples, oaasTimingSample{
-		name: name, end: ended, duration: ended.Sub(started), status: status,
+		name: metricName, end: finishedAt, duration: finishedAt.Sub(startedAt), status: status,
 	})
 }
 
 // publish schedules one bounded, best-effort delivery attempt for all stages.
 // The snapshot avoids races with the finished request and does not hold up the
 // FPM return while Kafka is unavailable. Delivery must still be verified.
-func (r *oaasTimingRecorder) publish() <-chan struct{} {
+func (recorder *oaasTimingRecorder) publishTimingsAsync() <-chan struct{} {
 	done := make(chan struct{})
-	if r == nil || r.obs == nil || len(r.samples) == 0 {
+	if recorder == nil || recorder.obs == nil || len(recorder.samples) == 0 {
 		close(done)
 		return done
 	}
-	samples := append([]oaasTimingSample(nil), r.samples...)
-	obs, runID, jobID := r.obs, r.runID, r.jobID
+	samples := append([]oaasTimingSample(nil), recorder.samples...)
+	obs, runID, jobID := recorder.obs, recorder.runID, recorder.jobID
 	go func() {
 		defer close(done)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

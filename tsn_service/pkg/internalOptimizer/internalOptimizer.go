@@ -3,6 +3,7 @@ package internalOptimizer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -16,16 +17,12 @@ import (
 	forwarding_plane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	optimizer "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 
-	"path/filepath"
-
 	"github.com/ghodss/yaml"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 var defaultSchedID = "default_schedule"
 var defaultSchedulePath = "/home/opencnc/OpenCNC/tsn_service/configs/default-schedule.yaml"
 
-// Calculates configuration set request using optimizer, if that failes build configuration set request from default schedule
 func StartOptimization(
 	ctx context.Context,
 	obs *observability.Client,
@@ -33,7 +30,8 @@ func StartOptimization(
 	allRequestData []*uni.Request,
 ) (*forwarding_plane.ForwardingPlaneModel, error) {
 
-	if os.Getenv("OAAS_CAPTURE_INPUTS") == "1" {
+	captureEnabled := os.Getenv("OAAS_CAPTURE_INPUTS") == "1"
+	if captureEnabled {
 		fmt.Printf(
 			"[OAAS-CAPTURE] StartOptimization entered: taskID=%s intent=%s trigger=%s requests=%d\n",
 			task.GetTaskId(),
@@ -42,137 +40,107 @@ func StartOptimization(
 			len(allRequestData),
 		)
 	}
-	// Only the approved OaaS path is instrumented. The legacy path is unchanged.
-	fullFlow := os.Getenv("OAAS_FULL_FLOW") == "true"
+
+	// initialize timing measurements.
 	totalStarted := time.Now()
 	dataStarted := totalStarted
-	var timings *oaasTimingRecorder
+	timings := newOAASTimingRecorder(obs)
 	completed := false
-	captureDir := ""
-	if fullFlow {
-		timings = newOAASTimingRecorder(obs)
-		defer func() {
-			timings.record("oaas_cnc_total_ms", totalStarted, completed)
-			timings.publish()
-		}()
+
+	defer func() {
+		timings.recordStageTiming(
+			"oaas_cnc_total_ms", totalStarted, completed,
+		)
+		timings.publishTimingsAsync()
+	}()
+
+	// Retrieve and preserve the original CNC model.
+	originalFPM := createForwardingPlaneModel(ctx, obs)
+	if originalFPM == nil {
+		timings.recordStageTiming("oaas_cnc_data_ms", dataStarted, false)
+		return nil, fmt.Errorf(
+			"failed to create forwarding-plane model",
+		)
 	}
 
-	fpm := createForwardingPlaneModel(ctx, obs)
-	if fpm == nil {
-		if fullFlow {
-			timings.record("oaas_cnc_data_ms", dataStarted, false)
+	// Prepare predefined routes if configured.
+	fpm := originalFPM
+
+	if routeFile := os.Getenv("OAAS_PREDEFINED_ROUTES_FILE"); routeFile != "" {
+		routedFPM, err := preparePredefinedRoutes(fpm, routeFile)
+		if err != nil {
+			timings.recordStageTiming("oaas_cnc_data_ms", dataStarted, false)
+			return nil, err
 		}
-		return nil, fmt.Errorf("failed to create forwarding-plane model")
+
+		fpm = routedFPM
 	}
-	if fullFlow {
-		if routeFile := os.Getenv("OAAS_PREDEFINED_ROUTES_FILE"); routeFile != "" {
-			routes, err := loadPredefinedRoutes(routeFile)
-			if err != nil {
-				timings.record("oaas_cnc_data_ms", dataStarted, false)
-				return nil, fmt.Errorf("OaaS route loading: %w", err)
-			}
 
-			routedFPM, err := applyPredefinedRoutestoFPM(fpm, routes)
-			if err != nil {
-				timings.record("oaas_cnc_data_ms", dataStarted, false)
-				return nil, fmt.Errorf("OaaS route assignment: %w", err)
-			}
+	var captureDir string
+	var err error
 
-			fpm = routedFPM
+	if captureEnabled {
+		captureDir, err = captureOptimizationInputs(task, fpm)
+		if err != nil {
+			return nil, fmt.Errorf("input capture: %w", err)
 		}
 	}
-	if fullFlow && os.Getenv("OAAS_CAPTURE_INPUTS") == "1" {
-		dir, err := os.MkdirTemp("", "oaas-cnc-capture-")
-		if err != nil {
-			return nil, err
-		}
-		captureDir = dir
 
-		marshal := protojson.MarshalOptions{Indent: "  "}
+	deviceModels, err := loadNodeDeviceModels(fpm)
+	timings.recordStageTiming("oaas_cnc_data_ms", dataStarted, err == nil)
 
-		taskJSON, err := marshal.Marshal(task)
-		if err != nil {
-			return nil, err
-		}
-
-		fpmJSON, err := marshal.Marshal(fpm)
-		if err != nil {
-			return nil, err
-		}
-
-		if err := os.WriteFile(
-			filepath.Join(dir, "optimization_task.json"), taskJSON, 0600,
-		); err != nil {
-			return nil, err
-		}
-
-		if err := os.WriteFile(
-			filepath.Join(dir, "forwarding_plane.json"), fpmJSON, 0600,
-		); err != nil {
-			return nil, err
-		}
-
-		fmt.Printf("[OAAS-CAPTURE] Input JSON saved in %s\n", dir)
+	if err != nil {
+		return nil, fmt.Errorf("OaaS DeviceModel lookup: %w", err)
 	}
-	if fullFlow {
-		deviceModels, err := loadNodeDeviceModels(fpm)
-		timings.record("oaas_cnc_data_ms", dataStarted, err == nil)
-		if err != nil {
-			return nil, fmt.Errorf("OaaS DeviceModel lookup: %w", err)
-		}
-		updated, err := executeOptimizationJobWithTimings(ctx, task, fpm, deviceModels, timings, allRequestData...)
-		if err != nil {
-			return nil, fmt.Errorf("OaaS optimization: %w", err)
-		}
-		// Optionally capture the updated FPM returned by StartOptimization.
-		if captureDir != "" {
-			marshal := protojson.MarshalOptions{Indent: "  "}
-			data, captureErr := marshal.Marshal(updated)
 
-			if captureErr != nil {
-				fmt.Printf(
-					"[OAAS-CAPTURE] StartOptimization return capture failed: %v\n",
-					captureErr,
+	// Execute the complete optimization workflow.
+	updated, err := executeOptimizationJobWithTimings(
+		ctx, task, fpm, deviceModels, timings, allRequestData...,
+	)
+
+	if err != nil {
+		if errors.Is(err, errOptimizerUnsuccessful) {
+			if obs != nil {
+				_ = obs.Error(ctx,
+					"OaaS optimization unsuccessful; attempting default schedule fallback",
 				)
-			} else {
-				path := filepath.Join(
-					captureDir,
-					"start_optimization_return.json",
-				)
-
-				if captureErr := os.WriteFile(path, data, 0600); captureErr != nil {
-					fmt.Printf(
-						"[OAAS-CAPTURE] StartOptimization return capture failed: %v\n",
-						captureErr,
-					)
-				} else {
-					fmt.Printf(
-						"[OAAS-CAPTURE] StartOptimization return JSON saved in %s\n",
-						path,
-					)
-				}
 			}
+
+			return fallbackToDefaultSchedule(originalFPM)
 		}
-		completed = true
-		return updated, nil
+
+		return nil, fmt.Errorf("OaaS optimization: %w", err)
 	}
 
-	// Temporary legacy behavior while full OaaS integration is disabled.
+	if captureEnabled {
+		captureOptimizationOutput(captureDir, updated)
+	}
+
+	completed = true
+	return updated, nil
+}
+
+func fallbackToDefaultSchedule(
+	original *forwarding_plane.ForwardingPlaneModel,
+) (*forwarding_plane.ForwardingPlaneModel, error) {
+
 	topoConfig, err := store.GetTopologyConfiguration(defaultSchedID)
 	if err != nil {
-		if obs != nil {
-			_ = obs.Error(ctx, fmt.Sprintf(
-				"Failed getting current configuration: %v",
-				err,
-			))
-		}
+		return nil, fmt.Errorf("retrieve default schedule: %w", err)
+	}
+
+	if topoConfig == nil {
+		return nil, fmt.Errorf("default schedule is missing")
+	}
+
+	fallback, err := cloneForwardingPlane(original)
+	if err != nil {
 		return nil, err
 	}
 
-	fpm.Configuration = topoConfig
-	//fpm.Metadata.ModelId = defaultSchedID
+	fallback.Configuration = topoConfig
 
-	return fpm, nil
+	return fallback, nil
 }
 
 func createForwardingPlaneModel(

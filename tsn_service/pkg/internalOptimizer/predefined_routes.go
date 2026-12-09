@@ -244,3 +244,21 @@ func applyPredefinedRoutestoFPM(
 
 	return updated, nil
 }
+
+func preparePredefinedRoutes(
+	fpm *forwardingplane.ForwardingPlaneModel,
+	routeFile string,
+) (*forwardingplane.ForwardingPlaneModel, error) {
+
+	routes, err := loadPredefinedRoutes(routeFile)
+	if err != nil {
+		return nil, fmt.Errorf("OaaS route loading: %w", err)
+	}
+
+	routedFPM, err := applyPredefinedRoutestoFPM(fpm, routes)
+	if err != nil {
+		return nil, fmt.Errorf("OaaS route assignment: %w", err)
+	}
+
+	return routedFPM, nil
+}

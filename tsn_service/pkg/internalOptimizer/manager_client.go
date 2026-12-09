@@ -183,11 +183,11 @@ func fetchCompletedManagerJobResultWithTimings(ctx context.Context, client *http
 	started := time.Now()
 	endpoint, err := managerJobEndpoint(jobID, true)
 	if err != nil {
-		timings.record("oaas_result_retrieve_ms", started, false)
+		timings.recordStageTiming("oaas_result_retrieve_ms", started, false)
 		return nil, err
 	}
 	body, err := managerGetJSON(ctx, client, endpoint)
-	timings.record("oaas_result_retrieve_ms", started, err == nil)
+	timings.recordStageTiming("oaas_result_retrieve_ms", started, err == nil)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +225,7 @@ func fetchCompletedManagerJobResultWithTimings(ctx context.Context, client *http
 	// optimizerResult. Parsing is timed separately from HTTP retrieval.
 	started = time.Now()
 	result, err := parseCompletedManagerResult(body, jobID)
-	timings.record("oaas_result_parse_ms", started, err == nil)
+	timings.recordStageTiming("oaas_result_parse_ms", started, err == nil)
 	return result, err
 }
 
@@ -239,7 +239,7 @@ func waitForCompletedManagerResultWithTimings(ctx context.Context, jobID string,
 	waitFinished := false
 	defer func() {
 		if !waitFinished {
-			timings.record("oaas_wait_ms", started, false)
+			timings.recordStageTiming("oaas_wait_ms", started, false)
 		}
 	}()
 	ctx, cancel := context.WithTimeout(ctx, managerPollTimeout)
@@ -253,7 +253,7 @@ func waitForCompletedManagerResultWithTimings(ctx context.Context, jobID string,
 		}
 		switch status {
 		case "COMPLETED":
-			timings.record("oaas_wait_ms", started, true)
+			timings.recordStageTiming("oaas_wait_ms", started, true)
 			waitFinished = true
 			return fetchCompletedManagerJobResultWithTimings(ctx, client, jobID, timings)
 		case "FAILED", "CANCELLED", "CANCELED", "TIMED_OUT", "EXPIRED":
