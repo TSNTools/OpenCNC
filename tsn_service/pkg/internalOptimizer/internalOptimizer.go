@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"time"
 
@@ -104,13 +105,7 @@ func StartOptimization(
 	if err != nil {
 		if errors.Is(err, errOptimizerUnsuccessful) ||
 			errors.Is(err, errSharedResponseValidation) {
-			if obs != nil {
-				_ = obs.Error(ctx,
-					"OaaS optimization unsuccessful; attempting default schedule fallback",
-				)
-			}
-
-			return fallbackToDefaultSchedule(originalFPM)
+			return handleOptimizationFallback(ctx, obs, task.GetTaskId(), originalFPM, err)
 		}
 
 		return nil, fmt.Errorf("OaaS optimization: %w", err)
@@ -124,22 +119,63 @@ func StartOptimization(
 	return updated, nil
 }
 
+// Reports the reason for fallback and its outcome without marking optimization as successful.
+func handleOptimizationFallback(
+	ctx context.Context,
+	obs *observability.Client,
+	taskID string,
+	original *forwarding_plane.ForwardingPlaneModel,
+	optimizationErr error,
+) (*forwarding_plane.ForwardingPlaneModel, error) {
+	logFallbackMessage(ctx, obs, true, fmt.Sprintf(
+		"OaaS optimization unsuccessful for task %q: %v; attempting the default schedule instead", taskID, optimizationErr,
+	))
+
+	fallback, err := fallbackToDefaultSchedule(original)
+	if err != nil {
+		failure := fmt.Errorf("OaaS optimization was unsuccessful and default schedule fallback failed for task %q: %w", taskID, err)
+		logFallbackMessage(ctx, obs, true, failure.Error())
+		return nil, failure
+	}
+
+	logFallbackMessage(ctx, obs, false, fmt.Sprintf(
+		"OaaS default schedule fallback succeeded for task %q; returning a forwarding-plane model with the default schedule, not an optimized result", taskID,
+	))
+	return fallback, nil
+}
+
+// Use the existing observability client, or the local log if it is unavailable.
+func logFallbackMessage(ctx context.Context, obs *observability.Client, failed bool, message string) {
+	if obs != nil {
+		var err error
+		if failed {
+			err = obs.Error(ctx, message)
+		} else {
+			err = obs.Info(ctx, message)
+		}
+		if err == nil {
+			return
+		}
+	}
+	log.Print(message)
+}
+
 func fallbackToDefaultSchedule(
 	original *forwarding_plane.ForwardingPlaneModel,
 ) (*forwarding_plane.ForwardingPlaneModel, error) {
 
 	topoConfig, err := store.GetTopologyConfiguration(defaultSchedID)
 	if err != nil {
-		return nil, fmt.Errorf("retrieve default schedule: %w", err)
+		return nil, fmt.Errorf("could not retrieve the default schedule from the CNC store: %w", err)
 	}
 
 	if topoConfig == nil {
-		return nil, fmt.Errorf("default schedule is missing")
+		return nil, fmt.Errorf("default schedule is missing from the CNC store; no fallback configuration is available")
 	}
 
 	fallback, err := cloneFPM(original)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("could not copy the original forwarding-plane model for the default schedule fallback: %w", err)
 	}
 
 	fallback.Configuration = topoConfig
