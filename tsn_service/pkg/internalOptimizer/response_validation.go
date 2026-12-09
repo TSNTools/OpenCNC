@@ -54,6 +54,32 @@ func loadPreservedJobData(jobID string) (*responseValidationContext, error) {
 	}, nil
 }
 
+func extractSubmittedForwardingPlane(
+	requestJSON []byte,
+) ([]byte, error) {
+
+	var request struct {
+		SchemaVersion   string          `json:"schemaVersion"`
+		ForwardingPlane json.RawMessage `json:"forwardingPlane"`
+	}
+
+	if err := json.Unmarshal(requestJSON, &request); err != nil {
+		return nil, fmt.Errorf("decode submitted request: %w", err)
+	}
+
+	if request.SchemaVersion != "1.4" {
+		return nil, fmt.Errorf("unsupported request schema version")
+	}
+
+	submittedFPMJSON := bytes.TrimSpace(request.ForwardingPlane)
+
+	if len(submittedFPMJSON) == 0 || submittedFPMJSON[0] != '{' {
+		return nil, fmt.Errorf("submitted request is missing a valid forwarding-plane object")
+	}
+
+	return append([]byte(nil), request.ForwardingPlane...), nil
+}
+
 func validateOptimizerPayload(
 	optimizerJSON []byte,
 	validationContext *responseValidationContext,
@@ -115,29 +141,4 @@ func validateOptimizerPayload(
 		OptimizerResult: append(json.RawMessage(nil), optimizerJSON...),
 		Validation:      report,
 	}, nil
-}
-func extractSubmittedForwardingPlane(
-	requestJSON []byte,
-) ([]byte, error) {
-
-	var request struct {
-		SchemaVersion   string          `json:"schemaVersion"`
-		ForwardingPlane json.RawMessage `json:"forwardingPlane"`
-	}
-
-	if err := json.Unmarshal(requestJSON, &request); err != nil {
-		return nil, fmt.Errorf("decode submitted request: %w", err)
-	}
-
-	if request.SchemaVersion != "1.4" {
-		return nil, fmt.Errorf("unsupported request schema version")
-	}
-
-	submittedFPMJSON := bytes.TrimSpace(request.ForwardingPlane)
-
-	if len(submittedFPMJSON) == 0 || submittedFPMJSON[0] != '{' {
-		return nil, fmt.Errorf("submitted request is missing a valid forwarding-plane object")
-	}
-
-	return append([]byte(nil), request.ForwardingPlane...), nil
 }
