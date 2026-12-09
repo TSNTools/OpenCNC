@@ -7,34 +7,12 @@ import (
 	"os"
 	"time"
 
-	"OpenCNC/common/observability"
 	"OpenCNC/common/structures/devicemodelregistry"
 	"OpenCNC/common/structures/uni"
 	"OpenCNC/tsn_service/pkg/internalOptimizer/requestadapter"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	optimizer "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 )
-
-func submitOptimizationJob(
-	ctx context.Context,
-	task *optimizer.OptimizationTask,
-	fpm *forwardingplane.ForwardingPlaneModel,
-	deviceModels map[string]*devicemodelregistry.DeviceModel,
-) (*ManagerJobReceipt, string, error) {
-	return submitOptimizationJobWithObservability(ctx, nil, task, fpm, deviceModels)
-}
-
-func submitOptimizationJobWithObservability(
-	ctx context.Context,
-	obs *observability.Client,
-	task *optimizer.OptimizationTask,
-	fpm *forwardingplane.ForwardingPlaneModel,
-	deviceModels map[string]*devicemodelregistry.DeviceModel,
-) (*ManagerJobReceipt, string, error) {
-	timings := newOAASTimingRecorder(obs)
-	defer timings.publishTimingsAsync()
-	return submitJob(ctx, task, fpm, deviceModels, timings)
-}
 
 func submitJob(
 	ctx context.Context,

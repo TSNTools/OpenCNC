@@ -83,7 +83,7 @@ func TestLiveManagerSubmission(t *testing.T) {
 	useFakeSnapshotStore(t)
 
 	// Actual request conversion and submission to the live Manager.
-	receipt, snapshotID, err := submitOptimizationJob(
+	receipt, snapshotID, err := submitJob(
 		context.Background(), &task, &fpm, nil,
 	)
 	if err != nil {
