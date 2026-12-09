@@ -19,7 +19,7 @@ func captureOptimizationInputs(
 
 	dir, err := os.MkdirTemp("", "oaas-cnc-capture-")
 	if err != nil {
-		return "", err
+		return "", describeFileError("create input capture directory", err)
 	}
 
 	marshal := protojson.MarshalOptions{Indent: "  "}
@@ -38,14 +38,14 @@ func captureOptimizationInputs(
 		filepath.Join(dir, "optimization_task.json"),
 		taskJSON, 0600,
 	); err != nil {
-		return "", err
+		return "", describeFileError("write captured optimization task", err)
 	}
 
 	if err := os.WriteFile(
 		filepath.Join(dir, "forwarding_plane.json"),
 		fpmJSON, 0600,
 	); err != nil {
-		return "", err
+		return "", describeFileError("write captured forwarding-plane model", err)
 	}
 
 	fmt.Printf(
@@ -81,7 +81,7 @@ func captureOptimizationOutput(
 
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		fmt.Printf(
-			"[OAAS-CAPTURE] Return capture failed: %v\n", err,
+			"[OAAS-CAPTURE] Return capture failed: %v\n", describeFileError("write captured output", err),
 		)
 		return
 	}
@@ -99,7 +99,7 @@ func captureManagerResponse(body []byte, jobID string) {
 	if err != nil {
 		fmt.Printf(
 			"[OAAS-CAPTURE] Manager response capture failed: %v\n",
-			err,
+			describeFileError("create response capture file", err),
 		)
 		return
 	}
@@ -112,7 +112,7 @@ func captureManagerResponse(body []byte, jobID string) {
 
 		fmt.Printf(
 			"[OAAS-CAPTURE] Manager response capture failed: write=%v close=%v\n",
-			writeErr, closeErr,
+			describeFileError("write response capture", writeErr), describeFileError("close response capture", closeErr),
 		)
 		return
 	}

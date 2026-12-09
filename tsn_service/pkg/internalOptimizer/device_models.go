@@ -40,7 +40,7 @@ func loadNodeDeviceModels(
 		if err != nil {
 			return nil, fmt.Errorf(
 				"failed to retrieve device model %q for node %q: %w",
-				modelName, node.GetName(), err,
+				modelName, node.GetName(), describeStoreError("DeviceModel lookup", err),
 			)
 		}
 

@@ -165,7 +165,7 @@ func fallbackToDefaultSchedule(
 
 	topoConfig, err := store.GetTopologyConfiguration(defaultSchedID)
 	if err != nil {
-		return nil, fmt.Errorf("could not retrieve the default schedule from the CNC store: %w", err)
+		return nil, describeStoreError("could not retrieve the default schedule from the CNC store", err)
 	}
 
 	if topoConfig == nil {

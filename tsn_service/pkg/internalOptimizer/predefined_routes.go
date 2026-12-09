@@ -108,7 +108,7 @@ func validatePredefinedRoute(s predefinedRouteStream) error {
 func loadPredefinedRoutes(filePath string) ([]predefinedRouteStream, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("read predefined routes: %w", err)
+		return nil, describeFileError("read predefined routes (OAAS_PREDEFINED_ROUTES_FILE)", err)
 	}
 
 	return decodePredefinedRoutes(data)

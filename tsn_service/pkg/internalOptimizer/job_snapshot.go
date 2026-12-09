@@ -42,10 +42,10 @@ func linkJobToNativeFPM(jobID, snapshotID string) error {
 
 	id, err := uuid.Parse(snapshotID)
 	if err != nil || id.String() != snapshotID {
-		return fmt.Errorf("invalid snapshot ID %q", snapshotID)
+		return fmt.Errorf("invalid snapshot ID; expected a canonical UUID")
 	}
 
-	return snapshotWrite([]byte(snapshotID), key)
+	return describeStoreError("save job-to-snapshot link", snapshotWrite([]byte(snapshotID), key))
 }
 
 func loadNativeFPMForJob(
@@ -60,7 +60,7 @@ func loadNativeFPMForJob(
 	data, err := snapshotRead(key)
 	if err != nil {
 		return nil, fmt.Errorf(
-			"find native FPM for job %q: %w", jobID, err,
+			"find native FPM for job %q: %w", jobID, describeStoreError("load job-to-snapshot link", err),
 		)
 	}
 
@@ -85,7 +85,7 @@ func saveSubmittedRequest(jobID string, requestJSON []byte) error {
 	}
 
 	if err := snapshotWrite(append([]byte(nil), requestJSON...), key); err != nil {
-		return fmt.Errorf("save original request for Manager job: %w", err)
+		return describeStoreError("save original request for Manager job", err)
 	}
 
 	return nil
@@ -99,7 +99,7 @@ func loadSubmittedRequest(jobID string) ([]byte, error) {
 
 	requestJSON, err := snapshotRead(key)
 	if err != nil {
-		return nil, fmt.Errorf("load original request for Manager job: %w", err)
+		return nil, describeStoreError("load original request for Manager job", err)
 	}
 
 	var request map[string]json.RawMessage

@@ -30,7 +30,7 @@ func submitOaaSRequest(ctx context.Context, requestJSON []byte) ([]byte, error) 
 		ctx, http.MethodPost, url, bytes.NewReader(requestJSON),
 	)
 	if err != nil {
-		return nil, &managerCommunicationError{"could not create the Manager submission request; check OAAS_MANAGER_JOBS_URL", err}
+		return nil, &safeDiagnosticError{"could not create the Manager submission request; check OAAS_MANAGER_JOBS_URL", err}
 	}
 	req.Header.Set("Content-Type", "application/json")
 
@@ -108,7 +108,7 @@ func buildManagerJobURL(jobID string, result bool) (string, error) {
 func sendManagerGetRequest(ctx context.Context, client *http.Client, endpoint string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, &managerCommunicationError{"could not create the Manager GET request; check OAAS_MANAGER_JOBS_URL", err}
+		return nil, &safeDiagnosticError{"could not create the Manager GET request; check OAAS_MANAGER_JOBS_URL", err}
 	}
 	req.Header.Set("Accept", "application/json")
 
@@ -270,16 +270,6 @@ func parseCompletedManagerResult(data []byte, expectedJobID string) (json.RawMes
 	return append(json.RawMessage(nil), payload...), nil
 }
 
-// Keep the original cause available to errors.Is/errors.As without printing
-// URLs, network addresses or other transport details in the error message.
-type managerCommunicationError struct {
-	message string
-	cause   error
-}
-
-func (e *managerCommunicationError) Error() string { return e.message }
-func (e *managerCommunicationError) Unwrap() error { return e.cause }
-
 func describeManagerCommunicationError(operation string, err error) error {
 	reason := "communication failed; check the Manager service and network connection"
 	var networkErr net.Error
@@ -295,7 +285,7 @@ func describeManagerCommunicationError(operation string, err error) error {
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		reason = "the response ended before all data was received"
 	}
-	return &managerCommunicationError{operation + ": " + reason, err}
+	return &safeDiagnosticError{operation + ": " + reason, err}
 }
 
 // Only expose a recognized error code, never the raw response body.

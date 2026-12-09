@@ -38,7 +38,7 @@ func saveNativeFPM(
 		data,
 		snapshotPrefix+snapshotID,
 	); err != nil {
-		return "", fmt.Errorf("save snapshot: %w", err)
+		return "", describeStoreError("save snapshot", err)
 	}
 
 	return snapshotID, nil
@@ -49,12 +49,12 @@ func loadNativeFPM(
 ) (*forwardingplane.ForwardingPlaneModel, error) {
 	id, err := uuid.Parse(snapshotID)
 	if err != nil || id.String() != snapshotID {
-		return nil, fmt.Errorf("invalid snapshot ID %q", snapshotID)
+		return nil, fmt.Errorf("invalid snapshot ID; expected a canonical UUID")
 	}
 
 	data, err := snapshotRead(snapshotPrefix + snapshotID)
 	if err != nil {
-		return nil, fmt.Errorf("load snapshot: %w", err)
+		return nil, describeStoreError("load snapshot", err)
 	}
 
 	var model forwardingplane.ForwardingPlaneModel
