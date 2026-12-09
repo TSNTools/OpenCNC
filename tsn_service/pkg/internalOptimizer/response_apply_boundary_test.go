@@ -166,7 +166,7 @@ func TestBoundaryRealSharedValidationThenNativeGeneratedRoute(t *testing.T) {
 	if !foundPending {
 		t.Fatal("expected shared report to retain native route-application NOT_VERIFIED caveat")
 	}
-	updated, err := applyValidatedOptimizerResponse(validated)
+	updated, err := applyResponseForTest(validated)
 	if err != nil {
 		t.Fatalf("native path projection after shared validation: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestBoundaryRealSharedValidationThenCombinedCBSAndRoute(t *testing.T) {
 	if validated.Validation == nil || !validated.Validation.Applicable {
 		t.Fatal("combined response should be semantically applicable")
 	}
-	updated, err := applyValidatedOptimizerResponse(validated)
+	updated, err := applyResponseForTest(validated)
 	if err != nil {
 		t.Fatalf("native CBS+route application: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
 	}
 
 	// Native response application.
-	updated, err := applyValidatedOptimizerResponse(validated)
+	updated, err := applyResponseForTest(validated)
 	if err != nil {
 		t.Fatalf("native TAS application failed: %v", err)
 	}
@@ -540,7 +540,7 @@ func TestBoundaryRouteReplacementAuthorization(t *testing.T) {
 
 			if routing == "fixed" {
 				if err == nil || validated != nil ||
-					!strings.Contains(err.Error(), "shared optimizer response validation") {
+					!strings.Contains(err.Error(), "shared response validation failed") {
 					t.Fatal("unauthorized route replacement must be rejected")
 				}
 				t.Logf("Expected rejection: %v", err)
@@ -549,7 +549,7 @@ func TestBoundaryRouteReplacementAuthorization(t *testing.T) {
 					t.Fatalf("authorized route replacement rejected: %v", err)
 				}
 
-				updated, err := applyValidatedOptimizerResponse(validated)
+				updated, err := applyResponseForTest(validated)
 				if err != nil {
 					t.Fatal(err)
 				}
