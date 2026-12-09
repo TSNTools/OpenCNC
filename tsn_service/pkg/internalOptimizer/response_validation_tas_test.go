@@ -281,7 +281,7 @@ func TestTASResponseValidation(t *testing.T) {
 			}
 
 			if !proto.Equal(original, before) ||
-				!proto.Equal(validated.Original, before) {
+				!proto.Equal(validated.OriginalFPM, before) {
 				t.Fatal("validation modified the original FPM")
 			}
 		})

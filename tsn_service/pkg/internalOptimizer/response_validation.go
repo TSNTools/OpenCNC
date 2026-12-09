@@ -12,6 +12,9 @@ import (
 	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
 )
 
+var errSharedResponseValidation = errors.New(
+	"shared response validation failed",
+)
 var errOptimizerUnsuccessful = errors.New("optimizer result is not successful")
 
 type responseValidationContext struct {
@@ -103,7 +106,9 @@ func validateOptimizerPayload(
 		validationContext.JobID,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("shared optimizer response validation: %w", err)
+		return nil, fmt.Errorf(
+			"%w: %w", errSharedResponseValidation, err,
+		)
 	}
 
 	if report == nil {

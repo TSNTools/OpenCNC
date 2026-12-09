@@ -421,7 +421,7 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
 	}
 
 	if !proto.Equal(original, before) ||
-		!proto.Equal(validated.Original, before) {
+		!proto.Equal(validated.OriginalFPM, before) {
 		t.Fatal("preserved original model was modified")
 	}
 }

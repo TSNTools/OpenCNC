@@ -111,7 +111,7 @@ func TestResponseValidationUsesStoredRequestAndPreservedModel(t *testing.T) {
 	if validated.Validation == nil || validated.Validation.Applicable {
 		t.Fatalf("valid no-change result must not authorize modifications: %+v", validated.Validation)
 	}
-	if !proto.Equal(validated.Original, originalCopy) || !proto.Equal(fpm, originalCopy) {
+	if !proto.Equal(validated.OriginalFPM, originalCopy) || !proto.Equal(fpm, originalCopy) {
 		t.Fatal("validation modified the original forwarding-plane model")
 	}
 }

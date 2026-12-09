@@ -1,6 +1,3 @@
-// Staged ADD_STREAM native projection for the approved CNC pilot.
-// Only supported response fields are mapped; all other proposed changes fail
-// closed rather than being silently discarded. No deployment/storage write.
 package internalOptimizer
 
 import (
@@ -18,208 +15,260 @@ type nativeAdditionEntry struct {
 	Configuration json.RawMessage `json:"configuration"`
 }
 
-// applyStagedStreamAdditions RECONCILES entries already staged in the preserved
-// native FPM. It never appends a new stream; that would duplicate staged data.
-// The shared validator must previously have verified change=add, full
-// definition equivalence, scope, request authorization, and route topology.
+type nativeAdditionDefinition struct {
+	ID                     string          `json:"id"`
+	StreamID               *nativeStreamID `json:"streamId"`
+	TalkerNodeID           string          `json:"talkerNodeId"`
+	ListenerNodeIDs        []string        `json:"listenerNodeIds"`
+	TrafficClassID         json.RawMessage `json:"trafficClassId"`
+	TalkerApplicationID    json.RawMessage `json:"talkerApplicationId"`
+	ListenerApplicationIDs json.RawMessage `json:"listenerApplicationIds"`
+	IntraClassPriority     json.RawMessage `json:"intraClassPriority"`
+}
+
+type nativeAdditionConfiguration struct {
+	nativeStreamConfigurationUpdate
+
+	PCP      *uint32         `json:"pcp"`
+	Enabled  *bool           `json:"enabled"`
+	StreamID *nativeStreamID `json:"streamId"`
+}
+
+// Coordinates staged-stream preparation and application.
 func applyStagedStreamAdditions(
-	model *forwardingplane.ForwardingPlaneModel, raw json.RawMessage,
+	model *forwardingplane.ForwardingPlaneModel,
+	raw json.RawMessage,
 ) error {
-	var additions []nativeAdditionEntry
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&additions); err != nil {
-		return fmt.Errorf("decode stream additions: %w", err)
-	}
-	if len(additions) == 0 {
-		return fmt.Errorf("streamAdditions must contain at least one staged stream")
-	}
 
-	originalByKey := make(map[nativeStreamKey]*forwardingplane.StreamModel)
-	for index, entry := range model.GetStreams() {
-		if entry == nil || entry.GetDefinition() == nil ||
-			entry.GetDefinition().GetStreamId() == nil {
-			return fmt.Errorf("staged original streams[%d] lacks composite StreamId", index)
-		}
-		id := entry.GetDefinition().GetStreamId()
-		if id.GetMacAddress() == "" {
-			return fmt.Errorf("staged original streams[%d] has empty MAC address", index)
-		}
-		key := nativeStreamKey{MacAddress: id.GetMacAddress(), UniqueID: id.GetUniqueId()}
-		if _, duplicate := originalByKey[key]; duplicate {
-			return fmt.Errorf("duplicate staged original stream %s/%d", key.MacAddress, key.UniqueID)
-		}
-		originalByKey[key] = entry
-	}
-
-	routes := make([]nativeStreamUpdate, 0, len(additions))
-	pcpValues := make(map[nativeStreamKey]uint32)
-	seen := make(map[nativeStreamKey]bool)
-	for index, addition := range additions {
-		if len(addition.Definition) == 0 || len(addition.Configuration) == 0 {
-			return fmt.Errorf("stream addition %d requires full definition and configuration", index)
-		}
-		var definition map[string]json.RawMessage
-		if err := json.Unmarshal(addition.Definition, &definition); err != nil || definition == nil {
-			return fmt.Errorf("stream addition %d has invalid definition: %v", index, err)
-		}
-		rawID, hasID := definition["streamId"]
-		if !hasID {
-			return fmt.Errorf("stream addition %d lacks definition.streamId", index)
-		}
-		var id nativeStreamID
-		if err := json.Unmarshal(rawID, &id); err != nil ||
-			id.UniqueID == nil || id.MacAddress == "" {
-			return fmt.Errorf("stream addition %d has invalid composite StreamId", index)
-		}
-		key := nativeStreamKey{MacAddress: id.MacAddress, UniqueID: *id.UniqueID}
-		if seen[key] {
-			return fmt.Errorf("duplicate stream addition for %s/%d", key.MacAddress, key.UniqueID)
-		}
-		seen[key] = true
-		staged, found := originalByKey[key]
-		if !found {
-			return fmt.Errorf("stream addition %s/%d was not staged in original FPM", key.MacAddress, key.UniqueID)
-		}
-
-		// This native pilot supports only physical unicast endpoints.
-		// Application placement and additional OaaS-only definition fields
-		// remain valid in the generic contract, but have no approved CNC mapping.
-		if _, present := definition["talkerApplicationId"]; present {
-			return fmt.Errorf("stream addition %s/%d has unsupported logical talker placement", key.MacAddress, key.UniqueID)
-		}
-		if _, present := definition["listenerApplicationIds"]; present {
-			return fmt.Errorf("stream addition %s/%d has unsupported logical listener placement", key.MacAddress, key.UniqueID)
-		}
-		if _, present := definition["intraClassPriority"]; present {
-			return fmt.Errorf("stream addition %s/%d has unsupported intra-class priority mapping", key.MacAddress, key.UniqueID)
-		}
-		if _, present := definition["talkerNodeId"]; !present {
-			return fmt.Errorf("stream addition %s/%d lacks physical talker endpoint", key.MacAddress, key.UniqueID)
-		}
-		if _, present := definition["listenerNodeIds"]; !present || len(staged.GetDefinition().GetListenerNodeIds()) != 1 {
-			return fmt.Errorf("stream addition %s/%d requires one physical listener", key.MacAddress, key.UniqueID)
-		}
-
-		// These identity/endpoint checks complement (not replace) the shared
-		// contract's full-definition comparison with the stored request.
-		var stringID string
-		if err := json.Unmarshal(definition["id"], &stringID); err != nil ||
-			stringID != requestadapter.StreamKey(key.MacAddress, key.UniqueID) {
-			return fmt.Errorf("stream addition %s/%d has mismatched OaaS string ID", key.MacAddress, key.UniqueID)
-		}
-		if field, present := definition["talkerNodeId"]; present {
-			var node string
-			if err := json.Unmarshal(field, &node); err != nil || node != staged.GetDefinition().GetTalkerNodeId() {
-				return fmt.Errorf("stream addition %s/%d would alter talker endpoint", key.MacAddress, key.UniqueID)
-			}
-		}
-		if field, present := definition["listenerNodeIds"]; present {
-			var nodes []string
-			if err := json.Unmarshal(field, &nodes); err != nil ||
-				!reflect.DeepEqual(nodes, staged.GetDefinition().GetListenerNodeIds()) {
-				return fmt.Errorf("stream addition %s/%d would alter listener endpoints", key.MacAddress, key.UniqueID)
-			}
-		}
-		if field, present := definition["trafficClassId"]; present {
-			var trafficClass string
-			if err := json.Unmarshal(field, &trafficClass); err != nil ||
-				trafficClass != staged.GetDefinition().GetTrafficClassId() {
-				return fmt.Errorf("stream addition %s/%d would alter traffic class", key.MacAddress, key.UniqueID)
-			}
-		}
-
-		var cfg map[string]json.RawMessage
-		if err := json.Unmarshal(addition.Configuration, &cfg); err != nil || cfg == nil {
-			return fmt.Errorf("stream addition %s/%d has invalid configuration", key.MacAddress, key.UniqueID)
-		}
-
-		var timeAwareOffsetNs *uint64
-		var queueAssignments json.RawMessage
-
-		// Map supported configuration fields for staged streams.
-		// Preserve request-authorized PCP, paths, transmission offsets
-		// and queue assignments. Reject unsupported fields.
-		for field, value := range cfg {
-			switch field {
-			case "path":
-				// Parsed below.
-			case "pcp":
-				var pcp uint32
-				if err := json.Unmarshal(value, &pcp); err != nil || pcp > 7 {
-					return fmt.Errorf("stream addition %s/%d has invalid PCP", key.MacAddress, key.UniqueID)
-				}
-				var current *uint32
-				if staged.GetConfiguration() != nil {
-					current = staged.GetConfiguration().Pcp
-				}
-				if current != nil && *current != pcp {
-					return fmt.Errorf("stream addition %s/%d conflicts with preserved PCP", key.MacAddress, key.UniqueID)
-				}
-				pcpValues[key] = pcp
-			case "enabled":
-				var enabled bool
-				if err := json.Unmarshal(value, &enabled); err != nil ||
-					enabled != staged.GetConfiguration().GetEnabled() {
-					return fmt.Errorf("stream addition %s/%d contains unsupported enabled change", key.MacAddress, key.UniqueID)
-				}
-			case "queueAssignments":
-				// The common native stream mapper handles replacement and safety checks.
-				queueAssignments = value
-			case "streamId":
-				var configID nativeStreamID
-				if err := json.Unmarshal(value, &configID); err != nil ||
-					configID.UniqueID == nil || configID.MacAddress != key.MacAddress ||
-					*configID.UniqueID != key.UniqueID {
-					return fmt.Errorf("stream addition %s/%d has conflicting configuration StreamId", key.MacAddress, key.UniqueID)
-				}
-			case "timeAwareOffsetNs":
-				if err := json.Unmarshal(value, &timeAwareOffsetNs); err != nil ||
-					timeAwareOffsetNs == nil {
-					return fmt.Errorf(
-						"stream addition %s/%d has invalid transmission offset",
-						key.MacAddress, key.UniqueID,
-					)
-				}
-			default:
-				return fmt.Errorf("stream addition %s/%d has unsupported configuration field %q",
-					key.MacAddress, key.UniqueID, field)
-			}
-		}
-		if field, exists := cfg["path"]; !exists {
-			return fmt.Errorf("stream addition %s/%d lacks generated path", key.MacAddress, key.UniqueID)
-		} else {
-			var hops []nativeRouteHop
-			if err := json.Unmarshal(field, &hops); err != nil || len(hops) == 0 {
-				return fmt.Errorf("stream addition %s/%d requires nonempty path", key.MacAddress, key.UniqueID)
-			}
-			routes = append(routes, nativeStreamUpdate{
-				StreamID: &nativeStreamID{MacAddress: key.MacAddress, UniqueID: id.UniqueID},
-				Configuration: &nativeStreamConfigurationUpdate{
-					Path:              hops,
-					TimeAwareOffsetNs: timeAwareOffsetNs,
-					QueueAssignments:  queueAssignments,
-				},
-			})
-		}
-	}
-
-	serializedRoutes, err := json.Marshal(routes)
+	additions, err := decodeStreamAdditions(raw)
 	if err != nil {
-		return fmt.Errorf("marshal staged routes: %w", err)
-	}
-	// Reuse the common native stream configuration mapper.
-	// Only the caller's cloned FPM is modified.
-	if err := applyStreamConfigurationUpdates(model, serializedRoutes); err != nil {
 		return err
 	}
-	for key, pcp := range pcpValues {
-		item := originalByKey[key]
-		if item.Configuration == nil {
-			return fmt.Errorf("stream addition %s/%d missing configuration after route application", key.MacAddress, key.UniqueID)
-		}
-		priority := pcp
-		item.Configuration.Pcp = &priority
+
+	prepared, err := prepareStreamAdditions(model, additions)
+	if err != nil {
+		return err
 	}
+
+	for _, update := range prepared {
+		update.Stream.Configuration = update.Configuration
+	}
+
+	return nil
+}
+
+// Decodes stream additions from the validated response.
+func decodeStreamAdditions(
+	raw json.RawMessage,
+) ([]nativeAdditionEntry, error) {
+
+	var additions []nativeAdditionEntry
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&additions); err != nil {
+		return nil, fmt.Errorf("decode stream additions: %w", err)
+	}
+
+	return additions, nil
+}
+
+// Prepares all staged-stream configurations before application.
+func prepareStreamAdditions(
+	model *forwardingplane.ForwardingPlaneModel,
+	additions []nativeAdditionEntry,
+) ([]preparedNativeStreamUpdate, error) {
+
+	streams, err := indexNativeStreams(model)
+	if err != nil {
+		return nil, err
+	}
+
+	var prepared []preparedNativeStreamUpdate
+	seen := make(map[*forwardingplane.StreamModel]bool)
+
+	for _, addition := range additions {
+
+		staged, err := resolveStagedStream(
+			streams, addition.Definition,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if seen[staged] {
+			return nil, fmt.Errorf("duplicate staged stream addition")
+		}
+		seen[staged] = true
+
+		update, err := prepareAdditionConfiguration(
+			model, staged, addition.Configuration,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		prepared = append(prepared, update)
+	}
+
+	return prepared, nil
+}
+
+// Resolves the returned stream against the native FPM.
+func resolveStagedStream(
+	streams map[nativeStreamKey]*forwardingplane.StreamModel,
+	raw json.RawMessage,
+) (*forwardingplane.StreamModel, error) {
+
+	var definition nativeAdditionDefinition
+
+	if err := json.Unmarshal(raw, &definition); err != nil {
+		return nil, err
+	}
+
+	if definition.StreamID == nil ||
+		definition.StreamID.UniqueID == nil {
+		return nil, fmt.Errorf("missing stream identity")
+	}
+
+	key := nativeStreamKey{
+		MacAddress: definition.StreamID.MacAddress,
+		UniqueID:   *definition.StreamID.UniqueID,
+	}
+
+	staged, exists := streams[key]
+	if !exists {
+		return nil, fmt.Errorf("stream %v was not staged", key)
+	}
+
+	if err := validateStagedDefinition(
+		staged, definition, key,
+	); err != nil {
+		return nil, err
+	}
+
+	return staged, nil
+}
+
+// Checks compatibility with the preserved native stream definition.
+func validateStagedDefinition(
+	staged *forwardingplane.StreamModel,
+	definition nativeAdditionDefinition,
+	key nativeStreamKey,
+) error {
+
+	if definition.TalkerApplicationID != nil ||
+		definition.ListenerApplicationIDs != nil ||
+		definition.IntraClassPriority != nil {
+		return fmt.Errorf("unsupported stream definition fields")
+	}
+
+	original := staged.GetDefinition()
+
+	if definition.ID != requestadapter.StreamKey(
+		key.MacAddress, key.UniqueID,
+	) {
+		return fmt.Errorf("stream identity mismatch")
+	}
+
+	if definition.TalkerNodeID == "" ||
+		definition.TalkerNodeID != original.GetTalkerNodeId() {
+		return fmt.Errorf("incompatible talker endpoint")
+	}
+
+	if len(definition.ListenerNodeIDs) != 1 ||
+		!reflect.DeepEqual(
+			definition.ListenerNodeIDs,
+			original.GetListenerNodeIds(),
+		) {
+		return fmt.Errorf("incompatible or unsupported listener endpoints")
+	}
+
+	if definition.TrafficClassID != nil {
+		var trafficClass string
+
+		if err := json.Unmarshal(
+			definition.TrafficClassID, &trafficClass,
+		); err != nil ||
+			trafficClass != original.GetTrafficClassId() {
+			return fmt.Errorf("incompatible traffic class")
+		}
+	}
+
+	return nil
+}
+
+// Reuses the common stream configuration preparation.
+func prepareAdditionConfiguration(
+	model *forwardingplane.ForwardingPlaneModel,
+	staged *forwardingplane.StreamModel,
+	raw json.RawMessage,
+) (preparedNativeStreamUpdate, error) {
+
+	var result preparedNativeStreamUpdate
+	var update nativeAdditionConfiguration
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&update); err != nil {
+		return result, fmt.Errorf("decode addition configuration: %w", err)
+	}
+
+	if err := validateAdditionConfiguration(staged, update); err != nil {
+		return result, err
+	}
+
+	config, err := prepareStreamConfiguration(
+		model,
+		staged,
+		&update.nativeStreamConfigurationUpdate,
+	)
+	if err != nil {
+		return result, err
+	}
+
+	if update.PCP != nil {
+		config.Pcp = update.PCP
+	}
+
+	return preparedNativeStreamUpdate{
+		Stream:        staged,
+		Configuration: config,
+	}, nil
+}
+
+// Checks native requirements specific to staged streams.
+func validateAdditionConfiguration(
+	staged *forwardingplane.StreamModel,
+	update nativeAdditionConfiguration,
+) error {
+
+	if len(update.Path) == 0 {
+		return fmt.Errorf("staged stream requires a nonempty path")
+	}
+
+	current := staged.GetConfiguration()
+	identity := staged.GetDefinition().GetStreamId()
+
+	if update.StreamID != nil {
+		if update.StreamID.UniqueID == nil ||
+			update.StreamID.MacAddress != identity.GetMacAddress() ||
+			*update.StreamID.UniqueID != identity.GetUniqueId() {
+			return fmt.Errorf("configuration stream identity mismatch")
+		}
+	}
+
+	if update.Enabled != nil &&
+		*update.Enabled != current.GetEnabled() {
+		return fmt.Errorf("unsupported enabled change")
+	}
+
+	if update.PCP != nil && current != nil &&
+		current.Pcp != nil && *current.Pcp != *update.PCP {
+		return fmt.Errorf("conflicting native PCP")
+	}
+
 	return nil
 }

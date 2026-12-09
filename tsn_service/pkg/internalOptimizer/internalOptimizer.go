@@ -102,7 +102,8 @@ func StartOptimization(
 	)
 
 	if err != nil {
-		if errors.Is(err, errOptimizerUnsuccessful) {
+		if errors.Is(err, errOptimizerUnsuccessful) ||
+			errors.Is(err, errSharedResponseValidation) {
 			if obs != nil {
 				_ = obs.Error(ctx,
 					"OaaS optimization unsuccessful; attempting default schedule fallback",
@@ -136,7 +137,7 @@ func fallbackToDefaultSchedule(
 		return nil, fmt.Errorf("default schedule is missing")
 	}
 
-	fallback, err := cloneForwardingPlane(original)
+	fallback, err := cloneFPM(original)
 	if err != nil {
 		return nil, err
 	}

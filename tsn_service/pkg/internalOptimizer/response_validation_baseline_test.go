@@ -27,7 +27,7 @@ func TestBaselinePreservesSubmittedForwardingPlane(t *testing.T) {
 	request := []byte(`{"schemaVersion":"1.4","forwardingPlane":` +
 		string(expected) + `}`)
 
-	baseline, err := extractFpmFromRequest(request)
+	baseline, err := extractSubmittedForwardingPlane(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestBaselinePreservesSubmittedForwardingPlane(t *testing.T) {
 func TestBaselineRejectsMissingForwardingPlane(t *testing.T) {
 	request := []byte(`{"schemaVersion":"1.4"}`)
 
-	if _, err := extractFpmFromRequest(request); err == nil {
+	if _, err := extractSubmittedForwardingPlane(request); err == nil {
 		t.Fatal("expected error for missing forwarding plane")
 	}
 }
