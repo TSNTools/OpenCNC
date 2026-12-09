@@ -60,7 +60,7 @@ func submitJob(
 
 	// Preserve the native FPM before submission; it is never reconstructed.
 	started = time.Now()
-	snapshotID, err := saveOptimizationSnapshot(fpm)
+	snapshotID, err := saveNativeFPM(fpm)
 	timings.recordStageTiming("oaas_snapshot_ms", started, err == nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("snapshot storage: %w", err)

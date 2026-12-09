@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"sort"
 	"strings"
@@ -302,4 +303,172 @@ func seedR6CNCDataInIsolatedEtcd(t *testing.T, fixture *forwardingplane.Forwardi
 	}
 	seededKeys = keys
 	t.Logf("Seeded %d isolated CNC records for R6 StartOptimization; cleanup is registered", len(keys))
+}
+
+func TestStartOptimizationDefaultScheduleFallback(t *testing.T) {
+	if os.Getenv("OAAS_FALLBACK_TEST") != "1" {
+		t.Skip("opt in with OAAS_FALLBACK_TEST=1")
+	}
+
+	if os.Getenv("OAAS_R6_REAL_ETCD") != "1" ||
+		os.Getenv("ETCD_HOST") != "127.0.0.1" ||
+		os.Getenv("ETCD_PORT") != "12379" {
+		t.Fatal("requires isolated R6 etcd")
+	}
+
+	t.Setenv("OAAS_CAPTURE_INPUTS", "0")
+	t.Setenv("OAAS_PREDEFINED_ROUTES_FILE", "")
+	t.Setenv("OAAS_FULL_FLOW", "")
+	t.Setenv("OAAS_MECHANISM", "CBS")
+
+	useFakeSnapshotStore(t)
+
+	task := integrationFixtureTask(t)
+	_, fixture := originalRequestAndSnapshotForResponseTest(t)
+
+	seedR6CNCDataInIsolatedEtcd(t, fixture)
+
+	original := createForwardingPlaneModel(
+		context.Background(), nil,
+	)
+
+	if original == nil || original.GetConfiguration() == nil {
+		t.Fatal("missing original FPM or default configuration")
+	}
+
+	before := proto.Clone(original)
+
+	tests := []struct {
+		name      string
+		status    string
+		schema    string
+		wantError bool
+	}{
+		{"success", "success", "1.3", false},
+		{"no_solution", "noSolutionFound", "1.3", false},
+		{"optimizer_failed", "failed", "1.3", false},
+		{"invalid_response", "noSolutionFound", "2.0", true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var response map[string]any
+
+			if err := json.Unmarshal(
+				[]byte(successfulNoChangeCBSResponse),
+				&response,
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			response["status"] = tc.status
+			response["schemaVersion"] = tc.schema
+
+			if tc.status != "success" {
+				response["solution"] = nil
+				response["outcome"] = map[string]any{
+					"feasibility":          "unknown",
+					"optimality":           "notApplicable",
+					"configurationChanged": false,
+				}
+			}
+
+			if tc.status == "failed" {
+				response["errors"] = []any{
+					map[string]any{
+						"code":    "OPTIMIZATION_FAILED",
+						"message": "Simulated failure",
+					},
+				}
+			}
+
+			payload, err := json.Marshal(response)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			jobID := "fallback-" + tc.name
+
+			server := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set(
+						"Content-Type", "application/json",
+					)
+
+					switch {
+					case r.Method == http.MethodPost &&
+						r.URL.Path == "/api/v1/jobs":
+
+						w.WriteHeader(http.StatusAccepted)
+						_, _ = w.Write([]byte(
+							`{"jobId":"` + jobID +
+								`","status":"QUEUED"}`,
+						))
+
+					case r.Method == http.MethodGet &&
+						r.URL.Path == "/api/v1/jobs/"+jobID:
+
+						_, _ = w.Write([]byte(
+							`{"jobId":"` + jobID +
+								`","status":"COMPLETED"}`,
+						))
+
+					case r.Method == http.MethodGet &&
+						r.URL.Path == "/api/v1/jobs/"+jobID+"/result":
+
+						_, _ = w.Write([]byte(
+							`{"job":{"jobId":"` + jobID +
+								`","status":"COMPLETED"},` +
+								`"optimizerResult":` +
+								string(payload) + `}`,
+						))
+
+					default:
+						http.NotFound(w, r)
+					}
+				},
+			))
+			defer server.Close()
+
+			t.Setenv(
+				"OAAS_MANAGER_JOBS_URL",
+				server.URL+"/api/v1/jobs",
+			)
+
+			ctx, cancel := context.WithTimeout(
+				context.Background(), 30*time.Second,
+			)
+			defer cancel()
+
+			returned, err := StartOptimization(
+				ctx, nil, task, nil,
+			)
+
+			if tc.wantError {
+				if err == nil || returned != nil {
+					t.Fatal("invalid response must not return an FPM")
+				}
+
+				if !strings.Contains(
+					err.Error(), "shared optimizer response validation",
+				) {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				if returned == nil || !proto.Equal(returned, before) {
+					t.Fatal("expected original FPM with default schedule")
+				}
+			}
+
+			stored := createForwardingPlaneModel(ctx, nil)
+
+			if !proto.Equal(stored, before) {
+				t.Fatal("stored CNC configuration was modified")
+			}
+		})
+	}
 }

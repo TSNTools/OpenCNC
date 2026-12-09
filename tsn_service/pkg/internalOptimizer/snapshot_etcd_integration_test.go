@@ -36,14 +36,14 @@ func TestB8RealEtcdSnapshotRoundTrip(t *testing.T) {
 
 	expected := proto.Clone(original)
 
-	snapshotID, err := saveOptimizationSnapshot(original)
+	snapshotID, err := saveNativeFPM(original)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	original.Configuration.ConfigId = "modified-config"
 
-	restored, err := loadOptimizationSnapshot(snapshotID)
+	restored, err := loadNativeFPM(snapshotID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestB8RealEtcdSnapshotSurvivesRestart(t *testing.T) {
 		},
 	}
 
-	restored, err := loadOptimizationSnapshot(snapshotID)
+	restored, err := loadNativeFPM(snapshotID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -82,7 +82,7 @@ func originalRequestAndSnapshotForResponseTest(t *testing.T) ([]byte, *forwardin
 
 func saveResponseContextForTest(t *testing.T, jobID string, requestJSON []byte, original *forwardingplane.ForwardingPlaneModel) {
 	t.Helper()
-	snapshotID, err := saveOptimizationSnapshot(original)
+	snapshotID, err := saveNativeFPM(original)
 	if err != nil {
 		t.Fatal(err)
 	}

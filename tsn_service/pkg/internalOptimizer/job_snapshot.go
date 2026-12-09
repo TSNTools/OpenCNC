@@ -1,3 +1,4 @@
+// preserve and retrieve the original optimization inputs associated with each Manager job.
 package internalOptimizer
 
 import (
@@ -5,8 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/google/uuid"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 const jobSnapshotPrefix = "optimizations.jobs."
@@ -50,7 +52,7 @@ func loadSnapshotForJob(
 		return nil, fmt.Errorf("find snapshot for job %q: %w", jobID, err)
 	}
 
-	return loadOptimizationSnapshot(string(data))
+	return loadNativeFPM(string(data))
 }
 
 // jobRequestKey keeps the original, submitted OptimizerRequest JSON alongside
@@ -87,8 +89,6 @@ func saveJobRequest(jobID string, requestJSON []byte) error {
 	return nil
 }
 
-// loadJobRequest retrieves the exact submitted request. A missing record is a
-// blocking validation error, never grounds for silently reconstructing it.
 func loadJobRequest(jobID string) ([]byte, error) {
 	key, err := jobRequestKey(jobID)
 	if err != nil {

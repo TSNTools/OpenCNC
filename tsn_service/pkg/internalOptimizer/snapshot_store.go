@@ -14,14 +14,13 @@ import (
 const snapshotPrefix = "optimizations.snapshots."
 
 // Allow storage functions to be replaced during unit tests.
-// In production, these use OpenCNC's existing etcd storage.
+// in production, these use OpenCNC's existing etcd storage.
 var (
 	snapshotWrite = store.SendToStore
 	snapshotRead  = store.GetFromStore
 )
 
-// Save the complete original ForwardingPlaneModel.
-func saveOptimizationSnapshot(
+func saveNativeFPM(
 	model *forwardingplane.ForwardingPlaneModel,
 ) (string, error) {
 	if model == nil {
@@ -45,8 +44,7 @@ func saveOptimizationSnapshot(
 	return snapshotID, nil
 }
 
-// Retrieve the complete original ForwardingPlaneModel.
-func loadOptimizationSnapshot(
+func loadNativeFPM(
 	snapshotID string,
 ) (*forwardingplane.ForwardingPlaneModel, error) {
 	id, err := uuid.Parse(snapshotID)

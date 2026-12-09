@@ -62,7 +62,7 @@ func TestOptimizationSnapshotRoundTrip(t *testing.T) {
 	expected := proto.Clone(model)
 
 	// Save snapshot.
-	snapshotID, err := saveOptimizationSnapshot(model)
+	snapshotID, err := saveNativeFPM(model)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestOptimizationSnapshotRoundTrip(t *testing.T) {
 	model.Configuration.ConfigId = "modified-config"
 
 	// Retrieve snapshot.
-	restored, err := loadOptimizationSnapshot(snapshotID)
+	restored, err := loadNativeFPM(snapshotID)
 	if err != nil {
 		t.Fatal(err)
 	}

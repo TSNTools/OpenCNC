@@ -23,7 +23,7 @@ func TestJobSnapshotMapping(t *testing.T) {
 	}
 
 	// Step 1: Preserve original CNC model.
-	snapshotID, err := saveOptimizationSnapshot(original)
+	snapshotID, err := saveNativeFPM(original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestMultipleJobContextAssociations(t *testing.T) {
             }}
         }`)
 
-		snapshotID, err := saveOptimizationSnapshot(original)
+		snapshotID, err := saveNativeFPM(original)
 		if err != nil {
 			t.Fatal(err)
 		}
