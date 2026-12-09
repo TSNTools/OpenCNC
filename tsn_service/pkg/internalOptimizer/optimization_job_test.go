@@ -152,7 +152,7 @@ func TestInvalidRequestNeverReachesManager(t *testing.T) {
 
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
 
-	receipt, snapshotID, err := submitJob(
+	receipt, snapshotID, err := handleOptimizationRequest(
 		context.Background(), task, original, nil, nil, false,
 	)
 

@@ -515,3 +515,16 @@ func TestApplyGCLExplicitZeroValues(t *testing.T) {
 		t.Fatal("original forwarding-plane model was modified")
 	}
 }
+func applyResponseForTest(
+	validated *validatedOptimizationResult,
+) (*forwardingplane.ForwardingPlaneModel, error) {
+
+	updated, prepared, err := prepareJobChanges(validated, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	applyPreparedChanges(updated, prepared)
+
+	return updated, nil
+}
