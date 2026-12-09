@@ -272,7 +272,7 @@ func TestSubmitOaaSRequestConnectionFailure(t *testing.T) {
 }
 
 // Consolidated from manager_poll_test.go
-func TestbuildManagerJobURL(t *testing.T) {
+func TestBuildManagerJobURL(t *testing.T) {
 	t.Setenv("OAAS_MANAGER_JOBS_URL", "http://example.invalid/api/v1/jobs/")
 	for _, tt := range []struct {
 		result bool
