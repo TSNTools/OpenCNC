@@ -87,7 +87,7 @@ func TestSubmitOaaSRequestRejectsHTTP500(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte(`{"detail":"Internal Server Error"}`))
+			_, _ = w.Write([]byte(`{"detail":"private-response-marker"}`))
 		},
 	))
 	defer server.Close()
@@ -109,6 +109,9 @@ func TestSubmitOaaSRequestRejectsHTTP500(t *testing.T) {
 
 	if !strings.Contains(err.Error(), "HTTP 500") {
 		t.Fatalf("expected HTTP 500 in error, got: %v", err)
+	}
+	if strings.Contains(err.Error(), "private-response-marker") {
+		t.Fatal("error must not expose raw Manager response contents")
 	}
 }
 func TestSubmitOaaSRequestTimeout(t *testing.T) {
@@ -313,7 +316,7 @@ func TestParseManagerJobStatus(t *testing.T) {
 	}
 }
 
-func TestwaitForManagerJobCompletion(t *testing.T) {
+func TestWaitForManagerJobCompletion(t *testing.T) {
 	var calls atomic.Int32
 	var resultCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -336,7 +339,20 @@ func TestwaitForManagerJobCompletion(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	result, err := waitForManagerJobCompletion(context.Background(), "job-1")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client := &http.Client{Timeout: managerGetTimeout}
+	if err := waitForManagerJobCompletion(ctx, client, "job-1"); err != nil {
+		t.Fatal(err)
+	}
+	if resultCalls.Load() != 0 {
+		t.Fatal("polling must not fetch the result")
+	}
+	body, err := fetchManagerJobResult(ctx, client, "job-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := parseCompletedManagerResult(body, "job-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +375,7 @@ func TestWaitForFailedManagerJobDoesNotFetchResult(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	_, err := waitForManagerJobCompletion(context.Background(), "job-1")
+	err := waitForManagerJobCompletion(context.Background(), &http.Client{Timeout: managerGetTimeout}, "job-1")
 	if err == nil || !strings.Contains(err.Error(), "FAILED") || resultCalls.Load() != 0 {
 		t.Fatalf("failed job must not yield optimizer result: err=%v resultCalls=%d", err, resultCalls.Load())
 	}
@@ -375,7 +391,17 @@ func TestWaitForCompletedManagerResultRejectsWrongResultJob(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	if _, err := waitForManagerJobCompletion(context.Background(), "job-1"); err == nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client := &http.Client{Timeout: managerGetTimeout}
+	if err := waitForManagerJobCompletion(ctx, client, "job-1"); err != nil {
+		t.Fatal(err)
+	}
+	body, err := fetchManagerJobResult(ctx, client, "job-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := parseCompletedManagerResult(body, "job-1"); err == nil || result != nil {
 		t.Fatal("mismatched result job ID must be rejected")
 	}
 }
@@ -388,8 +414,8 @@ func TestWaitForManagerResultHonorsCancellation(t *testing.T) {
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	_, err := waitForManagerJobCompletion(ctx, "job-1")
-	if err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+	err := waitForManagerJobCompletion(ctx, &http.Client{Timeout: managerGetTimeout}, "job-1")
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "deadline exceeded") {
 		t.Fatalf("expected caller deadline to stop polling, got %v", err)
 	}
 }
@@ -400,7 +426,7 @@ func TestManagerHTTPFailures(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	_, err := waitForManagerJobCompletion(context.Background(), "job-1")
+	err := waitForManagerJobCompletion(context.Background(), &http.Client{Timeout: managerGetTimeout}, "job-1")
 	if err == nil || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Fatalf("expected status HTTP 500 error, got %v", err)
 	}
