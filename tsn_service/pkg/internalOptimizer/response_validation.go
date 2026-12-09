@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
 )
@@ -65,11 +64,6 @@ func contractBaselineForJob(
 	return append([]byte(nil), request.ForwardingPlane...), nil
 }
 
-// validateRetrievedOptimizerPayload requires an optimizerResult obtained from
-// waitForCompletedManagerResult, which checks the trusted job ID in BOTH
-// the status and result envelopes before returning the optimizer payload.
-// Passing the same jobID twice to the shared validator is safe only because
-// that independent Manager correlation has already succeeded at this boundary.
 func validateRetrievedOptimizerPayload(
 	jobID string,
 	optimizerJSON []byte,
@@ -162,32 +156,4 @@ func validateOptimizerPayload(
 		OptimizerResult: append(json.RawMessage(nil), optimizerJSON...),
 		Validation:      report,
 	}, nil
-}
-
-func validateOptimizationResult(
-	jobID string,
-	resultJSON []byte,
-	timings *oaasTimingRecorder,
-) (*validatedOptimizationResult, error) {
-
-	// Load the saved response validation context.
-	started := time.Now()
-	validationContext, err := loadResponseValidationContext(jobID)
-	timings.recordStageTiming(
-		"oaas_response_context_ms", started, err == nil,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// Validate the optimizer response.
-	started = time.Now()
-	validated, err := validateOptimizerPayload(
-		resultJSON, validationContext,
-	)
-	timings.recordStageTiming(
-		"oaas_response_validation_ms", started, err == nil,
-	)
-
-	return validated, err
 }

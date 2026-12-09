@@ -149,14 +149,27 @@ func executeJob(
 		return nil, fmt.Errorf("retrieve optimization result: %w", err)
 	}
 
-	validated, err := validateOptimizationResult(
-		receipt.JobID, resultJSON, timings,
+	started := time.Now()
+	validationContext, err := loadResponseValidationContext(receipt.JobID)
+	timings.recordStageTiming(
+		"oaas_response_context_ms", started, err == nil,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("load response validation context: %w", err)
+	}
+
+	started = time.Now()
+	validated, err := validateOptimizerPayload(
+		resultJSON, validationContext,
+	)
+	timings.recordStageTiming(
+		"oaas_response_validation_ms", started, err == nil,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("validate optimization result: %w", err)
 	}
 
-	started := time.Now()
+	started = time.Now()
 	updated, err := applyValidatedOptimizerResponse(validated)
 	timings.recordStageTiming("oaas_fpm_apply_ms", started, err == nil)
 	if err != nil {
