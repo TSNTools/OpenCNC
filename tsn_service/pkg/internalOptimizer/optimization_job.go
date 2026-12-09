@@ -137,7 +137,7 @@ func validateOptimizationResult(
 	validationContext, err := loadPreservedJobData(jobID)
 
 	timings.recordStageTiming(
-		"oaas_response_context_ms", started, err == nil,
+		"oaas_preserved_data_load_ms", started, err == nil,
 	)
 	if err != nil {
 		return nil, err
@@ -150,7 +150,7 @@ func validateOptimizationResult(
 	)
 
 	timings.recordStageTiming(
-		"oaas_response_validation_ms", started, err == nil,
+		"oaas_shared_response_validation_ms", started, err == nil,
 	)
 	if err != nil {
 		return nil, err

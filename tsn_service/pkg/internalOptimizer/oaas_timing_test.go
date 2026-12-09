@@ -9,7 +9,7 @@ func TestOAASTimingRecorderStages(t *testing.T) {
 	recorder := &oaasTimingRecorder{runID: "test-run"}
 	start := time.Now().Add(-time.Millisecond)
 	recorder.recordStageTiming("oaas_request_build_ms", start, true)
-	recorder.recordStageTiming("oaas_response_validation_ms", start, false)
+	recorder.recordStageTiming("oaas_shared_response_validation_ms", start, false)
 	if len(recorder.samples) != 2 {
 		t.Fatalf("got %d timing samples, want 2", len(recorder.samples))
 	}
