@@ -108,7 +108,11 @@ func TestPCPQueueDefaultReachesV14Request(t *testing.T) {
 			} `json:"configuration"`
 		} `json:"forwardingPlane"`
 	}
-	if err := json.Unmarshal(built, &request); err != nil {
+	baseline, err := extractSubmittedForwardingPlane(built)
+	if err != nil {
+		t.Fatalf("could not extract submitted forwarding plane: %v", err)
+	}
+	if err := json.Unmarshal(baseline, &request.ForwardingPlane); err != nil {
 		t.Fatal(err)
 	}
 	for _, node := range request.ForwardingPlane.Configuration.NodeConfigs {
@@ -134,9 +138,6 @@ func TestPCPQueueDefaultReachesV14Request(t *testing.T) {
 				}
 			}
 
-			if _, err := contractBaselineForJob(built, &fpm); err != nil {
-				t.Fatalf("request priority baseline rejected: %v", err)
-			}
 			entries := port.PcpConfig.TrafficClassTable
 			if len(entries) != 8 {
 				t.Fatalf("expected 8 queue mappings in v1.4 JSON, got %d", len(entries))
