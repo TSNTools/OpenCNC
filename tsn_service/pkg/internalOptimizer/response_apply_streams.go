@@ -249,28 +249,6 @@ func indexNativeStreams(
 	return streams, nil
 }
 
-func applyStreamConfigurationUpdates(
-	model *forwardingplane.ForwardingPlaneModel,
-	raw json.RawMessage,
-) error {
-
-	updates, err := decodeStreamUpdates(raw)
-	if err != nil {
-		return err
-	}
-
-	prepared, err := prepareNativeStreamUpdates(model, updates)
-	if err != nil {
-		return err
-	}
-
-	for _, update := range prepared {
-		update.Stream.Configuration = update.Configuration
-	}
-
-	return nil
-}
-
 func decodeStreamUpdates(
 	raw json.RawMessage,
 ) ([]nativeStreamUpdate, error) {
