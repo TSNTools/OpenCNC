@@ -2,6 +2,7 @@ package internalOptimizer
 
 import (
 	"OpenCNC/common/structures/stream"
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -10,6 +11,30 @@ import (
 
 	"google.golang.org/protobuf/proto"
 )
+
+type nativeStreamID struct {
+	MacAddress string  `json:"macAddress"`
+	UniqueID   *uint32 `json:"uniqueId"`
+}
+type nativeRouteHop struct {
+	HopNumber     *uint32 `json:"hopNumber"`
+	BridgeID      string  `json:"bridgeId"`
+	IngressPortID string  `json:"ingressPortId"`
+	EgressPortID  string  `json:"egressPortId"`
+}
+type nativeStreamConfigurationUpdate struct {
+	Path              []nativeRouteHop `json:"path"`
+	TimeAwareOffsetNs *uint64          `json:"timeAwareOffsetNs"`
+	QueueAssignments  json.RawMessage  `json:"queueAssignments,omitempty"`
+}
+type nativeStreamUpdate struct {
+	StreamID      *nativeStreamID                  `json:"streamId"`
+	Configuration *nativeStreamConfigurationUpdate `json:"configuration"`
+}
+type nativeStreamKey struct {
+	MacAddress string
+	UniqueID   uint32
+}
 
 func findUniqueEgressHop(
 	path []*streamconfig.StreamHop,
@@ -268,4 +293,76 @@ func applyStreamConfigurationUpdates(
 	}
 
 	return nil
+}
+func decodeStreamUpdates(
+	raw json.RawMessage,
+) ([]nativeStreamUpdate, error) {
+
+	var updates []nativeStreamUpdate
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&updates); err != nil {
+		return nil, fmt.Errorf(
+			"unsupported or invalid stream update: %w", err,
+		)
+	}
+
+	return updates, nil
+}
+
+// decodeResponseQueueAssignments maps a supplied replacement list to native
+// queues on the effective path. An explicit empty list clears assignments.
+func decodeResponseQueueAssignments(
+	model *forwardingplane.ForwardingPlaneModel,
+	path []*streamconfig.StreamHop,
+	raw json.RawMessage,
+) ([]*streamconfig.QueueAssignment, error) {
+	var entries []struct {
+		EgressPortID string  `json:"egressPortId"`
+		QueueID      *uint32 `json:"queueId"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&entries); err != nil || entries == nil {
+		return nil, fmt.Errorf("queueAssignments must be an array of native queue assignments")
+	}
+
+	assignments := make([]*streamconfig.QueueAssignment, 0, len(entries))
+	for _, entry := range entries {
+		if entry.EgressPortID == "" || entry.QueueID == nil {
+			return nil, fmt.Errorf("queue assignment requires egressPortId and queueId")
+		}
+		hop := findUniqueEgressHop(path, entry.EgressPortID)
+		if hop == nil {
+			return nil, fmt.Errorf("queue assignment port %q is absent or ambiguous on the resulting path", entry.EgressPortID)
+		}
+
+		// Resolve the native physical port using the bridge and egress port.
+		var queueCount int32
+		nodeMatches, portMatches := 0, 0
+		for _, node := range model.GetTopology().GetNodes() {
+			if node.GetName() != hop.GetBridgeId() {
+				continue
+			}
+			nodeMatches++
+			for _, port := range node.GetPorts() {
+				if port.GetId() == entry.EgressPortID {
+					portMatches++
+					queueCount = port.GetNumberOfQueues()
+				}
+			}
+		}
+		if nodeMatches != 1 || portMatches != 1 || queueCount <= 0 ||
+			uint64(*entry.QueueID) >= uint64(queueCount) {
+			return nil, fmt.Errorf("queue assignment %s/%s/%d cannot be mapped to a physical queue",
+				hop.GetBridgeId(), entry.EgressPortID, *entry.QueueID)
+		}
+		assignments = append(assignments, &streamconfig.QueueAssignment{
+			EgressPortId: entry.EgressPortID,
+			QueueId:      *entry.QueueID,
+		})
+	}
+	return assignments, nil
 }
