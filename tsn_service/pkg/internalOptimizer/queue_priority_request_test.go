@@ -1,6 +1,7 @@
 package internalOptimizer
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -67,7 +68,11 @@ func TestRequestQueuePrioritiesAndBaseline(t *testing.T) {
 		t.Fatal("four-queue port received an eight-queue policy")
 	}
 
-	// Both CBS and TAS must accept the same configuration.
+	// The submitted forwarding plane must be preserved unchanged for either mechanism.
+	wantBaseline, err := json.Marshal(plane)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, mechanism := range []string{"CBS", "TAS"} {
 		request := map[string]any{
 			"schemaVersion":   "1.4",
@@ -82,8 +87,12 @@ func TestRequestQueuePrioritiesAndBaseline(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := contractBaselineForJob(data, original); err != nil {
-			t.Fatalf("%s baseline rejected: %v", mechanism, err)
+		baseline, err := extractSubmittedForwardingPlane(data)
+		if err != nil {
+			t.Fatalf("%s baseline extraction failed: %v", mechanism, err)
+		}
+		if !bytes.Equal(baseline, wantBaseline) {
+			t.Fatalf("%s baseline differs from the submitted forwarding plane", mechanism)
 		}
 	}
 
