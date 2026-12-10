@@ -159,7 +159,8 @@ func TestBoundaryRealSharedValidationThenNativeGeneratedRoute(t *testing.T) {
 		t.Fatal("native result should be an independent updated model")
 	}
 	expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
-	// A two-hop route should be inserted while every other native field stays.
+	// Restore the stream identity and insert the two-hop route; preserve all other fields.
+	expected.Streams[0].Configuration.StreamId = expected.Streams[0].Definition.StreamId
 	for _, v := range path {
 		expected.Streams[0].Configuration.Path = append(expected.Streams[0].Configuration.Path,
 			&streamconfig.StreamHop{
@@ -168,7 +169,7 @@ func TestBoundaryRealSharedValidationThenNativeGeneratedRoute(t *testing.T) {
 			})
 	}
 	if !proto.Equal(updated, expected) {
-		t.Fatal("native result differs from the preserved FPM beyond its generated stream path")
+		t.Fatal("native result differs from the expected stream identity and generated path")
 	}
 	if !proto.Equal(original, before) {
 		t.Fatal("validation or application mutated the preserved original FPM")
@@ -367,6 +368,7 @@ func TestBoundaryRealSharedValidationThenTASApplication(t *testing.T) {
 
 	expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
 
+	expected.Streams[0].Configuration.StreamId = expected.Streams[0].Definition.StreamId
 	expected.Streams[0].Configuration.TimeAwareOffsetNs = proto.Uint64(0)
 
 	for _, node := range expected.Configuration.NodeConfigs {
@@ -532,6 +534,7 @@ func TestBoundaryRouteReplacementLeavesAuthorizationToManager(t *testing.T) {
 				}
 
 				expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
+				expected.Streams[0].Configuration.StreamId = expected.Streams[0].Definition.StreamId
 				expected.Streams[0].Configuration.Path[0].EgressPortId = "s1-alt"
 				expected.Streams[0].Configuration.Path[1].IngressPortId = "s2-alt"
 

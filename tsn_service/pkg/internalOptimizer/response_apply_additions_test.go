@@ -106,6 +106,7 @@ func TestApplyStagedAdditionsTwoStreamsNoDuplicatesAndPreservation(t *testing.T)
 
 	expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
 	for _, index := range []int{0, 1} {
+		expected.Streams[index].Configuration.StreamId = expected.Streams[index].Definition.StreamId
 		expected.Streams[index].Configuration.Path = []*streamconfig.StreamHop{{
 			HopNumber: 0, BridgeId: "SW1", IngressPortId: "P1", EgressPortId: "P4",
 		}}
@@ -113,7 +114,7 @@ func TestApplyStagedAdditionsTwoStreamsNoDuplicatesAndPreservation(t *testing.T)
 	expectedPCP := uint32(7)
 	expected.Streams[1].Configuration.Pcp = &expectedPCP
 	if !proto.Equal(got, expected) {
-		t.Fatal("updated CNC model differs from expected path/PCP-only reconciliation")
+		t.Fatal("updated CNC model differs from expected identity, path and PCP reconciliation")
 	}
 	if !proto.Equal(got.Streams[2], original.Streams[2]) {
 		t.Fatal("unrelated existing stream was modified")
@@ -381,6 +382,7 @@ func TestApplyCombinedGCLAndStreamUpdates(t *testing.T) {
 	expected.Streams[0].Configuration.TimeAwareOffsetNs =
 		proto.Uint64(2000)
 
+	expected.Streams[1].Configuration.StreamId = expected.Streams[1].Definition.StreamId
 	expected.Streams[1].Configuration.TimeAwareOffsetNs =
 		proto.Uint64(5000)
 
