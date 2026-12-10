@@ -92,23 +92,33 @@ func TestNativeResponseApplicationGeneratedPathOnlyPreservesAllOtherFields(t *te
 	}
 }
 
-// Existing configurations may omit their repeated identity. Inserting a
-// generated route must not silently change other saved native fields.
-func TestNativeResponseApplicationGeneratedPathPreservesAbsentConfigurationStreamID(t *testing.T) {
+// Populate a missing configuration identity from the saved stream definition.
+func TestNativeResponseApplicationGeneratedPathRestoresConfigurationStreamID(t *testing.T) {
 	original := nativeRouteApplyOriginal()
 	original.Streams[0].Configuration.StreamId = nil
 	before := proto.Clone(original)
-	got, err := applyResponseForTest(validatedFixture(original, nativeGeneratedRouteFixture))
+
+	got, err := applyResponseForTest(
+		validatedFixture(original, nativeGeneratedRouteFixture),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	expected := proto.Clone(original).(*forwardingplane.ForwardingPlaneModel)
+
+	expected.Streams[0].Configuration.StreamId =
+		expected.Streams[0].Definition.StreamId
+
 	expected.Streams[0].Configuration.Path = []*streamconfig.StreamHop{{
-		HopNumber: 0, BridgeId: "SW1", IngressPortId: "P1", EgressPortId: "P4",
+		HopNumber: 0, BridgeId: "SW1",
+		IngressPortId: "P1", EgressPortId: "P4",
 	}}
+
 	if !proto.Equal(got, expected) {
-		t.Fatal("native route application unexpectedly populated an absent existing configuration streamId")
+		t.Fatal("native configuration identity or path was not applied correctly")
 	}
+
 	if !proto.Equal(original, before) {
 		t.Fatal("native application modified the preserved original")
 	}

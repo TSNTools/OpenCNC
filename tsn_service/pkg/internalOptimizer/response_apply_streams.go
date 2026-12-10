@@ -105,11 +105,14 @@ func prepareStreamConfiguration(
 	var config *streamconfig.StreamConfiguration
 
 	if original.Configuration == nil {
-		config = &streamconfig.StreamConfiguration{
-			StreamId: proto.Clone(identity).(*stream.StreamId),
-		}
+		config = &streamconfig.StreamConfiguration{}
 	} else {
 		config = proto.Clone(original.Configuration).(*streamconfig.StreamConfiguration)
+	}
+
+	// ensures the configuration carries its original stream identity.
+	if config.StreamId == nil {
+		config.StreamId = proto.Clone(identity).(*stream.StreamId)
 	}
 
 	hops, err := convertStreamPath(update.Path)
