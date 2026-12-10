@@ -229,7 +229,8 @@ func createForwardingPlaneModel(
 	// Get all streamconfigurations from k/v store
 	streamModels := []*forwarding_plane.StreamModel{}
 	for _, stream := range streams {
-		streamConfig, err := store.GetStreamConfiguration(stream.StreamId.AsKey())
+		//ashaf-  match the existing configuration-store key format. Verification pending from Hamza/Jittin
+		streamConfig, err := store.GetStreamConfiguration(stream.StreamId.String())
 		if err != nil {
 			//fmt.Printf("Failed getting stream configuration for stream %v: %v\n", stream.StreamId.AsKey(), err)
 			if obs != nil {
