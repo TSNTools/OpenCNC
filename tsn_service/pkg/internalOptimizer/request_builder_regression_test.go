@@ -3,6 +3,7 @@ package internalOptimizer
 import (
 	"OpenCNC/common/structures/devicemodelregistry"
 	streamconfig "OpenCNC/common/structures/stream_config"
+	"OpenCNC/common/structures/uni"
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
 	optimizer "OpenCNC/tsn_service/pkg/structures/optimization_contract"
 	"bytes"
@@ -305,7 +306,14 @@ func TestRequestJSONUnchangedWithDeviceModels(t *testing.T) {
 				originalTask := proto.Clone(testTask)
 				originalFPM := proto.Clone(&fpm)
 
-				result, err := buildOaaSRequest(testTask, &fpm, nil, false)
+				var requests []*uni.Request
+				if intent == optimizer.Intent_ADD_STREAM {
+					// Only stream 2 is newly submitted; PCP is already in the fixture.
+					requests = []*uni.Request{{Talker: &uni.TalkerGroup{
+						StrId: fpm.GetStreams()[1].GetDefinition().GetStreamId(),
+					}}}
+				}
+				result, err := buildOaaSRequest(testTask, &fpm, nil, false, requests...)
 				if err != nil {
 					t.Fatal(err)
 				}
