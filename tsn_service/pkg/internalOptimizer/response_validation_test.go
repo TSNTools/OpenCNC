@@ -398,3 +398,114 @@ func TestResponseFailureClassification(t *testing.T) {
 		})
 	}
 }
+
+func TestUnsuccessfulResponseDiagnostics(t *testing.T) {
+	useFakeSnapshotStore(t)
+	requestJSON, fpm := originalRequestAndSnapshotForResponseTest(t)
+	jobID := "job-outcome-diagnostics"
+	saveResponseContextForTest(t, jobID, requestJSON, fpm)
+	validationContext, err := loadPreservedJobData(jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name     string
+		status   string
+		outcome  string
+		warnings string
+		errors   string
+		want     []string
+		notWant  []string
+	}{
+		{
+			name:     "reservation limitation is not proven infeasibility",
+			status:   "noSolutionFound",
+			outcome:  `{"feasibility":"unknown","optimality":"notProven","terminationReason":"completed","deadlineStatus":"unknown","configurationChanged":false,"details":{"private":"do-not-log"}}`,
+			warnings: `[{"code":"CBS_RESERVATION_LIMIT","message":"do-not-log","path":"do-not-log"}]`,
+			errors:   `[]`,
+			want:     []string{"status: noSolutionFound", "reported feasibility: unknown", "termination reason: completed", "deadline status: unknown", "CBS_RESERVATION_LIMIT"},
+			notWant:  []string{"infeasibilityProven", "do-not-log"},
+		},
+		{
+			name:     "reported proven deadline infeasibility",
+			status:   "noSolutionFound",
+			outcome:  `{"feasibility":"infeasible","optimality":"notApplicable","terminationReason":"infeasibilityProven","deadlineStatus":"violated","configurationChanged":false}`,
+			warnings: `[{"code":"DEADLINE_INFEASIBLE","message":"do-not-log"}]`,
+			errors:   `[]`,
+			want:     []string{"status: noSolutionFound", "reported feasibility: infeasible", "termination reason: infeasibilityProven", "deadline status: violated", "DEADLINE_INFEASIBLE"},
+			notWant:  []string{"do-not-log"},
+		},
+		{
+			name:     "reported technical failure",
+			status:   "failed",
+			outcome:  `{"feasibility":"unknown","optimality":"notApplicable","terminationReason":"error","configurationChanged":false}`,
+			warnings: `[]`,
+			errors:   `[{"code":"OPTIMIZATION_FAILED","message":"do-not-log","details":{"private":"do-not-log"}}]`,
+			want:     []string{"status: failed", "reported feasibility: unknown", "termination reason: error", "OPTIMIZATION_FAILED"},
+			notWant:  []string{"deadline status:", "do-not-log"},
+		},
+		{
+			name:     "absent optional diagnostics are not invented",
+			status:   "noSolutionFound",
+			outcome:  `{"feasibility":"unknown","optimality":"notApplicable","configurationChanged":false}`,
+			warnings: `[]`,
+			errors:   `[]`,
+			want:     []string{"status: noSolutionFound", "reported feasibility: unknown"},
+			notWant:  []string{"termination reason:", "deadline status:", "warning codes:", "error codes:"},
+		},
+		{
+			name:     "unsafe diagnostic identifier is omitted",
+			status:   "noSolutionFound",
+			outcome:  `{"feasibility":"unknown","optimality":"notApplicable","configurationChanged":false}`,
+			warnings: `[{"code":"unsafe\nlog","message":"do-not-log"}]`,
+			errors:   `[]`,
+			want:     []string{"warning codes:", "<omitted>"},
+			notWant:  []string{"unsafe", "do-not-log"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var response map[string]any
+			if err := json.Unmarshal([]byte(successfulNoChangeCBSResponse), &response); err != nil {
+				t.Fatal(err)
+			}
+			response["status"] = tc.status
+			response["solution"] = nil
+			response["outcome"] = json.RawMessage(tc.outcome)
+			response["warnings"] = json.RawMessage(tc.warnings)
+			response["errors"] = json.RawMessage(tc.errors)
+			payload, err := json.Marshal(response)
+			if err != nil {
+				t.Fatal(err)
+			}
+			validated, err := validateOptimizerPayload(payload, validationContext)
+			if validated != nil || !errors.Is(err, errOptimizerUnsuccessful) {
+				t.Fatalf("expected unsuccessful response with no applicable changes: %v", err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("missing diagnostic %q in %v", want, err)
+				}
+			}
+			for _, notWant := range tc.notWant {
+				if strings.Contains(err.Error(), notWant) {
+					t.Errorf("unexpected diagnostic %q in %v", notWant, err)
+				}
+			}
+		})
+	}
+}
+
+func TestOptimizerDiagnosticCodesAreBounded(t *testing.T) {
+	diagnostics := make([]optimizerDiagnostic, 12)
+	for i := range diagnostics {
+		diagnostics[i].Code = "SAFE_CODE"
+	}
+	diagnostics[0].Code = strings.Repeat("A", 81)
+	codes := optimizerDiagnosticCodes(diagnostics)
+	if len(codes) != 11 || codes[0] != "<omitted>" || codes[10] != "<more>" {
+		t.Fatalf("expected bounded diagnostic identifiers: %q", codes)
+	}
+}
