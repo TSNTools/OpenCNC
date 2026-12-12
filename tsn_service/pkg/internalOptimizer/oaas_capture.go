@@ -55,11 +55,31 @@ func captureOptimizationInputs(
 	return dir, nil
 }
 
+const (
+	optimizationReturnFilename = "start_optimization_return.json"
+	fallbackReturnFilename     = "start_optimization_fallback_return.json"
+)
+
 func captureOptimizationOutput(
 	captureDir string,
 	fpm *forwarding_plane.ForwardingPlaneModel,
 ) {
+	captureReturnedFPM(captureDir, optimizationReturnFilename, fpm)
+}
 
+func captureFallbackOptimizationOutput(
+	captureDir string,
+	fpm *forwarding_plane.ForwardingPlaneModel,
+) {
+	captureReturnedFPM(captureDir, fallbackReturnFilename, fpm)
+}
+
+// Capture the actual returned model without changing the optimization outcome.
+func captureReturnedFPM(
+	captureDir string,
+	filename string,
+	fpm *forwarding_plane.ForwardingPlaneModel,
+) {
 	if captureDir == "" {
 		return
 	}
@@ -74,10 +94,7 @@ func captureOptimizationOutput(
 		return
 	}
 
-	path := filepath.Join(
-		captureDir,
-		"start_optimization_return.json",
-	)
+	path := filepath.Join(captureDir, filename)
 
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		fmt.Printf(
