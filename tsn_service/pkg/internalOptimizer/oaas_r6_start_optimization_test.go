@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -318,7 +319,7 @@ func TestStartOptimizationDefaultScheduleFallback(t *testing.T) {
 		t.Fatal("requires isolated R6 etcd")
 	}
 
-	t.Setenv("OAAS_CAPTURE_INPUTS", "0")
+	t.Setenv("OAAS_CAPTURE_INPUTS", "1")
 	t.Setenv("OAAS_PREDEFINED_ROUTES_FILE", "")
 	t.Setenv("OAAS_FULL_FLOW", "")
 	t.Setenv("OAAS_MECHANISM", "CBS")
@@ -447,12 +448,23 @@ func TestStartOptimizationDefaultScheduleFallback(t *testing.T) {
 			log.SetOutput(&messages)
 			t.Cleanup(func() { log.SetOutput(previousWriter) })
 
+			captureRoot := t.TempDir()
+			t.Setenv("TMPDIR", captureRoot)
 			returned, err := StartOptimization(ctx, nil, task, nil)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if returned == nil || !proto.Equal(returned, before) {
 				t.Fatal("expected unchanged FPM with default schedule")
+			}
+			dirs, err := filepath.Glob(filepath.Join(captureRoot, "oaas-cnc-capture-*"))
+			if err != nil || len(dirs) != 1 {
+				t.Fatalf("expected exactly one input capture directory: %v (%v)", dirs, err)
+			}
+			if tc.wantReason == "" {
+				assertCapturedReturnedFPM(t, dirs[0], optimizationReturnFilename, fallbackReturnFilename, returned)
+			} else {
+				assertCapturedReturnedFPM(t, dirs[0], fallbackReturnFilename, optimizationReturnFilename, returned)
 			}
 			logged := messages.String()
 			if tc.wantReason == "" {

@@ -104,7 +104,11 @@ func StartOptimization(
 	if err != nil {
 		if errors.Is(err, errOptimizerUnsuccessful) ||
 			errors.Is(err, errSharedResponseValidation) {
-			return handleOptimizationFallback(ctx, obs, task.GetTaskId(), originalFPM, err)
+			fallback, fallbackErr := handleOptimizationFallback(ctx, obs, task.GetTaskId(), originalFPM, err)
+			if fallbackErr == nil && captureEnabled {
+				captureFallbackOptimizationOutput(captureDir, fallback)
+			}
+			return fallback, fallbackErr
 		}
 
 		return nil, fmt.Errorf("OaaS optimization: %w", err)
