@@ -209,7 +209,9 @@ func applyStreamOptions(forwarding map[string]any, controls map[string]StreamOpt
 
 // applyEthernetOverhead implements P8 on the projected v1.4 request only.
 // OpenCNC does not model these occupancy fields; OaaS callers can provide
-// explicit per-stream overrides. Otherwise standard Ethernet byte-times apply.
+// explicit per-stream overrides. Otherwise explicitly emit zero for absent
+// overhead fields (P8, nominal MAC-frame accounting). The shared contract
+// defaults for other callers remain unchanged.
 // maxFrameSize remains unchanged: downstream optimizers use the two overhead
 // fields separately and must not add them more than once.
 func applyEthernetOverhead(forwarding map[string]any, controls map[string]StreamOptions) error {
@@ -240,8 +242,8 @@ func applyEthernetOverhead(forwarding map[string]any, controls map[string]Stream
 			value         *int64
 			defaultAmount int64
 		}{
-			{"serializationOverheadBytes", option.SerializationOverheadBytes, 8},
-			{"interFrameGapBytes", option.InterFrameGapBytes, 12},
+			{"serializationOverheadBytes", option.SerializationOverheadBytes, 0},
+			{"interFrameGapBytes", option.InterFrameGapBytes, 0},
 		} {
 			if field.value != nil {
 				// Follow the same exact-integer limit used for CNC uint64 fields.
