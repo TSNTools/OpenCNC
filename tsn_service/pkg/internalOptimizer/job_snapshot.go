@@ -2,9 +2,12 @@
 package internalOptimizer
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 
 	forwardingplane "OpenCNC/tsn_service/pkg/structures/forwarding_plane"
@@ -84,7 +87,18 @@ func saveSubmittedRequest(jobID string, requestJSON []byte) error {
 		return fmt.Errorf("cannot store request without v1.4 forwarding-plane context")
 	}
 
-	if err := snapshotWrite(append([]byte(nil), requestJSON...), key); err != nil {
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+
+	if _, err := writer.Write(requestJSON); err != nil {
+		return fmt.Errorf("compress original request: %w", err)
+	}
+
+	if err := writer.Close(); err != nil {
+		return fmt.Errorf("finalize compressed request: %w", err)
+	}
+
+	if err := snapshotWrite(compressed.Bytes(), key); err != nil {
 		return describeStoreError("save original request for Manager job", err)
 	}
 
@@ -100,6 +114,20 @@ func loadSubmittedRequest(jobID string) ([]byte, error) {
 	requestJSON, err := snapshotRead(key)
 	if err != nil {
 		return nil, describeStoreError("load original request for Manager job", err)
+	}
+
+	// Decompress gzip data while supporting legacy uncompressed requests.
+	if bytes.HasPrefix(requestJSON, []byte{0x1f, 0x8b}) {
+		reader, err := gzip.NewReader(bytes.NewReader(requestJSON))
+		if err != nil {
+			return nil, fmt.Errorf("open compressed request: %w", err)
+		}
+		defer reader.Close()
+
+		requestJSON, err = io.ReadAll(reader)
+		if err != nil {
+			return nil, fmt.Errorf("decompress original request: %w", err)
+		}
 	}
 
 	var request map[string]json.RawMessage
