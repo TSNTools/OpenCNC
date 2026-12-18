@@ -11,7 +11,7 @@ import (
 
 	"OpenCNC/common/structures/qbv"
 
-	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
+	tsncontracts "github.com/Kashaf14/OaaS-contracts-and-validation"
 	"google.golang.org/protobuf/proto"
 )
 

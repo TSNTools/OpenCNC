@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
+	tsncontracts "github.com/Kashaf14/OaaS-contracts-and-validation"
 )
 
 var errSharedResponseValidation = errors.New(

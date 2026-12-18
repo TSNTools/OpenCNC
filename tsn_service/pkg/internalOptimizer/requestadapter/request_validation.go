@@ -3,7 +3,7 @@ package requestadapter
 import (
 	"fmt"
 
-	tsncontracts "github.com/Kashaf14/tsn-optimization-contracts"
+	tsncontracts "github.com/Kashaf14/OaaS-contracts-and-validation"
 )
 
 // validates the constructed request using the shared optimization contract.
