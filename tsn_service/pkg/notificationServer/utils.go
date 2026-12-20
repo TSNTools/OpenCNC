@@ -57,6 +57,14 @@ func CreateOptimizationTask(requests []*uni.Request) (*optimizer.OptimizationTas
 			AllowStreamMigration:    false,
 			PreserveExistingStreams: true,
 			MaxChangedStreams:       uint32(len(requests)),
+			// TEMPORARY — OaaS CBS Add Stream integration experiment.
+			// Provisional maximum of 500 configuration changes.
+			// Proposed counting unit: one modified CBS queue configuration
+			// identified by (node, port, queue).
+			// This is NOT an IEEE TSN-defined limit.
+			// TODO: Replace with the OpenCNC team's confirmed limit and
+			// counting semantics before production use.
+			MaxConfigurationChanges: 5000,
 		},
 	}, nil
 }
@@ -189,6 +197,40 @@ func createUserToNetworkRequirements(req *uni.UserToNetworkRequirements) *stream
 	}
 }
 
+// Temporary PCP-based classification for local CBS experiments.
+// Replace with the official CNC classification policy when available.
+func classifyExperimentalTraffic(talker *uni.TalkerGroup) (string, error) {
+	var pcp uint32
+	var found bool
+
+	for _, spec := range talker.GetDataFrameSpecification() {
+		if spec == nil || spec.GetVlanTag() == nil {
+			continue
+		}
+
+		if found {
+			return "", fmt.Errorf("multiple VLAN tag specifications")
+		}
+
+		found = true
+		pcp = spec.GetVlanTag().GetPriorityCodePoint()
+	}
+
+	if !found {
+		return "", fmt.Errorf("missing VLAN tag for traffic classification")
+	}
+
+	switch pcp {
+	case 7:
+		return "Critical", nil
+	case 6:
+		return "Control", nil
+	case 5:
+		return "Sensor", nil
+	default:
+		return "", fmt.Errorf("unsupported experimental PCP: %d", pcp)
+	}
+}
 func createStreamFromRequest(req *uni.Request) (*stream.Stream, error) {
 	//the uni request and stream object are not quite aligned;
 	// additional mapping is implemented below
@@ -269,12 +311,40 @@ func createStreamFromRequest(req *uni.Request) (*stream.Stream, error) {
 		talker.UserToNetReq,
 	)
 
-	// TEMPORARY CBS PILOT (Hamza, 15 November 2026):
-	// Traffic classes are normally assigned through policy or optimization.
-	// Since OpenCNC's policy integration is not yet available, use "M1"
-	// for the current controlled CBS integration test.
-	// This is not derived from PCP and is not a production classification rule.
-	// Remove this hardcoded assignment when policy integration is available.
+	// Preserve time-aware transmission requirements from UNI.
+	// Provisional assumptions (30 November 2026):
+	// - EarliestTransmitOffset, LatestTransmitOffset and Jitter
+	//   are expressed in nanoseconds.
+	// - Jitter represents the maximum permitted jitter.
+	// - Zero represents an actual constraint, not an unspecified value.
+	// - The transmit offset range is relative to the cycle start.
+	//
+	// UNI proto3 scalar fields cannot distinguish omitted values
+	// from explicitly supplied zeros.
+	//
+	// These assumptions are pending confirmation from the OpenCNC team.
+	// Revise the mapping if the team confirms different semantics.
+	if timeAware := talker.GetTrafficSpecification().GetTimeAware(); timeAware != nil {
+		if requirements == nil {
+			return nil, fmt.Errorf("time-aware stream has no network requirements")
+		}
+
+		requirements.TransmitOffsetRange = &stream.TransmitOffsetRange{
+			MinNs: uint64(timeAware.GetEarliestTransmitOffset()),
+			MaxNs: uint64(timeAware.GetLatestTransmitOffset()),
+		}
+
+		requirements.MaxJitterNs = uint64(timeAware.GetJitter())
+	}
+
+	// Temporary traffic classification for multiclass CBS experiments.
+	trafficClassID, err := classifyExperimentalTraffic(talker)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"request %q: traffic classification failed: %w",
+			req.GetId(), err,
+		)
+	}
 	return &stream.Stream{
 		StreamId:                  streamID,
 		StreamRank:                talker.StrRank,
@@ -284,6 +354,6 @@ func createStreamFromRequest(req *uni.Request) (*stream.Stream, error) {
 		TrafficSpec:               trafficSpec,
 		UserToNetworkRequirements: requirements,
 		Description:               req.GetId(),
-		TrafficClassId:            "Critical",
+		TrafficClassId:            trafficClassID,
 	}, nil
 }
