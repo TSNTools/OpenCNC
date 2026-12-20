@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// oaasTimingRecorder stores elapsed, monotonic-clock durations until the
+// oaasTimingRecorder buffers stage times and response sizes until the
 // in-scope optimization call has finished. Kafka publishing is not part of
 // the measured operations.
 type oaasTimingRecorder struct {
@@ -22,10 +22,11 @@ type oaasTimingRecorder struct {
 }
 
 type oaasTimingSample struct {
-	name     string
-	end      time.Time
-	duration time.Duration
-	status   string
+	name   string
+	end    time.Time
+	value  float64
+	unit   string
+	status string
 }
 
 func newOAASTimingRecorder(obs *observability.Client) *oaasTimingRecorder {
@@ -45,7 +46,24 @@ func (r *oaasTimingRecorder) recordStageTiming(metricName string, startedAt time
 		status = "failed"
 	}
 	r.samples = append(r.samples, oaasTimingSample{
-		name: metricName, end: finishedAt, duration: finishedAt.Sub(startedAt), status: status,
+		name:   metricName,
+		end:    finishedAt,
+		value:  float64(finishedAt.Sub(startedAt)) / float64(time.Millisecond),
+		unit:   "ms",
+		status: status,
+	})
+}
+
+func (r *oaasTimingRecorder) recordBodySize(metricName string, size int) {
+	if r == nil {
+		return
+	}
+	r.samples = append(r.samples, oaasTimingSample{
+		name:   metricName,
+		end:    time.Now(),
+		value:  float64(size),
+		unit:   "bytes",
+		status: "success",
 	})
 }
 
@@ -84,8 +102,8 @@ func (recorder *oaasTimingRecorder) publishTimingsAsync() <-chan struct{} {
 				observabilityv1.Severity_SEVERITY_INFO,
 				sample.name,
 				observabilityv1.MetricType_METRIC_TYPE_GAUGE,
-				float64(sample.duration)/float64(time.Millisecond),
-				"ms",
+				sample.value,
+				sample.unit,
 				attributes,
 			)
 		}

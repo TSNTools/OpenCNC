@@ -110,6 +110,7 @@ func handleOptimizationResultRetrieval(
 	if err != nil {
 		return nil, fmt.Errorf("result retrieval: %w", err)
 	}
+	timings.recordBodySize("oaas_client_result_body_bytes", len(body))
 
 	if os.Getenv("OAAS_CAPTURE_INPUTS") == "1" {
 		captureManagerResponse(body, jobID)

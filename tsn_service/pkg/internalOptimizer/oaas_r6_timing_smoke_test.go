@@ -66,6 +66,7 @@ func TestLiveManagerCBSTimingMetrics(t *testing.T) {
 		"oaas_job_bookkeeping_ms",
 		"oaas_job_completion_wait_ms",
 		"oaas_result_retrieval_ms",
+		"oaas_client_result_body_bytes",
 		"oaas_result_extraction_ms",
 		"oaas_preserved_data_load_ms",
 		"oaas_shared_response_validation_ms",
@@ -75,14 +76,14 @@ func TestLiveManagerCBSTimingMetrics(t *testing.T) {
 	}
 	seen := make(map[string]bool)
 	for _, sample := range recorder.samples {
-		if sample.status != "success" || sample.duration < 0 {
+		if sample.status != "success" || sample.value < 0 {
 			t.Fatalf("invalid sample: %+v", sample)
 		}
 		if seen[sample.name] {
 			t.Fatalf("duplicate stage %s", sample.name)
 		}
 		seen[sample.name] = true
-		t.Logf("TIMING %s: %.3f ms", sample.name, float64(sample.duration)/float64(time.Millisecond))
+		t.Logf("KPI %s: %.3f %s", sample.name, sample.value, sample.unit)
 	}
 	for _, name := range want {
 		if !seen[name] {

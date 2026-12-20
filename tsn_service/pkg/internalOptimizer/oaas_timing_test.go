@@ -19,7 +19,7 @@ func TestOAASTimingRecorderStages(t *testing.T) {
 	if recorder.samples[1].status != "failed" {
 		t.Fatalf("unexpected failure status: %+v", recorder.samples[1])
 	}
-	if recorder.samples[0].duration <= 0 || recorder.samples[0].end.Before(start) {
+	if recorder.samples[0].unit != "ms" || recorder.samples[0].value <= 0 || recorder.samples[0].end.Before(start) {
 		t.Fatalf("invalid measurement: %+v", recorder.samples[0])
 	}
 }

@@ -218,6 +218,7 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 	task := integrationFixtureTask(t)
 	before := proto.Clone(fpm)
 
+	fullReply := `{"job":{"jobId":"job-mock-1","status":"COMPLETED"},"optimizerResult":` + successfulNoChangeCBSResponse + `}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -231,7 +232,7 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 		case "/api/v1/jobs/job-mock-1":
 			_, _ = w.Write([]byte(`{"jobId":"job-mock-1","status":"COMPLETED"}`))
 		case "/api/v1/jobs/job-mock-1/result":
-			_, _ = w.Write([]byte(`{"job":{"jobId":"job-mock-1","status":"COMPLETED"},"optimizerResult":` + successfulNoChangeCBSResponse + `}`))
+			_, _ = w.Write([]byte(fullReply))
 		default:
 			http.NotFound(w, r)
 		}
@@ -257,6 +258,7 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 		"oaas_job_bookkeeping_ms",
 		"oaas_job_completion_wait_ms",
 		"oaas_result_retrieval_ms",
+		"oaas_client_result_body_bytes",
 		"oaas_result_extraction_ms",
 		"oaas_preserved_data_load_ms",
 		"oaas_shared_response_validation_ms",
@@ -272,6 +274,13 @@ func TestManagerPollingAndResponseValidationWithMockHTTP(t *testing.T) {
 
 	for i, name := range expectedMetrics {
 		sample := timings.samples[i]
+		if name == "oaas_client_result_body_bytes" {
+			if sample.unit != "bytes" || sample.value != float64(len(fullReply)) {
+				t.Fatalf("unexpected full reply size: got %v %s, want %d bytes", sample.value, sample.unit, len(fullReply))
+			}
+		} else if sample.unit != "ms" {
+			t.Fatalf("unexpected timing unit for %s: %s", name, sample.unit)
+		}
 
 		if sample.name != name || sample.status != "success" {
 			t.Fatalf("unexpected timing sample: %+v", sample)
