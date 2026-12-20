@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	clientv3 "go.etcd.io/etcd/client/v3"
+	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -85,18 +87,49 @@ func DeleteStream(id string) error {
 	}
 	defer client.Close()
 
-	key := "streams/" + id
-
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	_, err = client.Delete(ctx, key)
+	// Find existing stream configuration keys.
+	prefix := "configurations/streams/"
+
+	configs, err := client.Get(
+		ctx, prefix,
+		clientv3.WithPrefix(),
+		clientv3.WithKeysOnly(),
+	)
 	if err != nil {
-		return fmt.Errorf(
-			"failed to delete stream %s: %w",
-			id,
-			err,
-		)
+		return fmt.Errorf("failed to read stream configurations: %w", err)
+	}
+
+	// Delete the stream definition.
+	ops := []clientv3.Op{
+		clientv3.OpDelete("streams/" + id),
+	}
+
+	// Find and delete only configurations matching this stream ID.
+	for _, kv := range configs.Kvs {
+		key := string(kv.Key)
+		rawID := strings.TrimPrefix(key, prefix)
+		// Skip configuration entries without a stream identity.
+		if rawID == "<nil>" {
+			continue
+		}
+		configID := &stream.StreamId{}
+
+		if err := prototext.Unmarshal([]byte(rawID), configID); err != nil {
+			return fmt.Errorf("invalid stream configuration key: %w", err)
+		}
+
+		if configID.AsKey() == id {
+			ops = append(ops, clientv3.OpDelete(key))
+		}
+	}
+
+	// Delete both entries in one atomic transaction.
+	_, err = client.Txn(ctx).Then(ops...).Commit()
+	if err != nil {
+		return fmt.Errorf("failed to delete stream %s: %w", id, err)
 	}
 
 	return nil
