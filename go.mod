@@ -3,6 +3,7 @@ module OpenCNC
 go 1.25.0
 
 require (
+	github.com/Kashaf14/OaaS-contracts-and-validation v1.1.1
 	github.com/beevik/etree v1.7.0
 	github.com/ghodss/yaml v1.0.0
 	github.com/go-openapi/runtime v0.33.1
@@ -17,7 +18,6 @@ require (
 )
 
 require (
-	github.com/Kashaf14/OaaS-contracts-and-validation v1.1.0 // indirect
 	github.com/Shopify/sarama v1.38.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/eapache/go-resiliency v1.3.0 // indirect
