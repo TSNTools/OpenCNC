@@ -3,7 +3,7 @@ module OpenCNC
 go 1.25.0
 
 require (
-	github.com/Kashaf14/OaaS-contracts-and-validation v1.1.1
+	github.com/Kashaf14/OaaS-contracts-and-validation v1.1.2
 	github.com/beevik/etree v1.7.0
 	github.com/ghodss/yaml v1.0.0
 	github.com/go-openapi/runtime v0.33.1
@@ -27,7 +27,7 @@ require (
 	github.com/go-openapi/runtime/server-middleware v0.33.1 // indirect
 	github.com/golang/snappy v0.0.4 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
-	github.com/hashicorp/go-multierror v1.1.1 // indirect
+	github.com/hashicorp/go-multierror v1.1.2 // indirect
 	github.com/hashicorp/go-uuid v1.0.3 // indirect
 	github.com/hashicorp/hcl v1.0.0 // indirect
 	github.com/jcmturner/aescts/v2 v2.0.0 // indirect
