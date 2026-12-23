@@ -299,18 +299,19 @@ func TestParseManagerJobStatus(t *testing.T) {
 		`{"job":{"jobId":"job-1","status":"RUNNING"}}`,
 	} {
 		got, err := parseManagerJobStatus([]byte(input), "job-1")
-		if err != nil || got != "RUNNING" {
-			t.Fatalf("status=%q err=%v for %s", got, err, input)
+		if err != nil || got == nil || got.JobID != "job-1" || got.Status != "RUNNING" || len(got.Error) != 0 {
+			t.Fatalf("unexpected job status for %s: job=%+v err=%v", input, got, err)
 		}
 	}
 	for _, input := range []string{
 		`{"jobId":"other","status":"RUNNING"}`,
+		`{"jobId":"job-1","job":{"jobId":"other","status":"FAILED"}}`,
 		`{"status":"RUNNING"}`,
 		`{"jobId":"job-1"}`,
 		`{"jobId":"job-1","status":"RUNNING","job":{"jobId":"job-1","status":"COMPLETED"}}`,
 		`{`,
 	} {
-		if _, err := parseManagerJobStatus([]byte(input), "job-1"); err == nil {
+		if job, err := parseManagerJobStatus([]byte(input), "job-1"); err == nil || job != nil {
 			t.Fatalf("expected rejection of %s", input)
 		}
 	}
@@ -366,18 +367,68 @@ func TestWaitForManagerJobCompletion(t *testing.T) {
 }
 
 func TestWaitForFailedManagerJobDoesNotFetchResult(t *testing.T) {
-	var resultCalls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/result") {
-			resultCalls.Add(1)
-		}
-		_, _ = w.Write([]byte(`{"jobId":"job-1","status":"FAILED"}`))
-	}))
-	defer server.Close()
-	t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
-	err := waitForManagerJobCompletion(context.Background(), &http.Client{Timeout: managerGetTimeout}, "job-1")
-	if err == nil || !strings.Contains(err.Error(), "FAILED") || resultCalls.Load() != 0 {
-		t.Fatalf("failed job must not yield optimizer result: err=%v resultCalls=%d", err, resultCalls.Load())
+	const genericFailure = `Manager job "job-1" ended with status FAILED; no completed result will be retrieved`
+	const failurePrefix = `Manager job "job-1" ended with status FAILED: `
+
+	for _, tc := range []struct {
+		name     string
+		response string
+		want     string
+	}{
+		{
+			"optimizer selection",
+			`{"jobId":"job-1","status":"FAILED","error":"No compatible optimizer found. First blocking check per optimizer:\n- private-test-marker"}`,
+			failurePrefix + "No compatible optimizer was found.",
+		},
+		{
+			"response validation",
+			`{"jobId":"job-1","status":"FAILED","error":"Optimizer response validation failed: /solution: private-test-marker"}`,
+			failurePrefix + "The optimizer response failed validation.",
+		},
+		{
+			"optimizer communication",
+			`{"jobId":"job-1","status":"FAILED","error":"Could not complete the optimizer request: private-test-marker"}`,
+			failurePrefix + "The Manager could not communicate with the optimizer.",
+		},
+		{
+			"optimizer HTTP error",
+			`{"jobId":"job-1","status":"FAILED","error":"Optimizer service returned HTTP 500: private-test-marker"}`,
+			failurePrefix + "The optimizer service returned an HTTP error.",
+		},
+		{
+			"restart in nested job",
+			`{"job":{"jobId":"job-1","status":"FAILED","error":"Manager restarted before the job finished."}}`,
+			failurePrefix + "The Manager restarted before the job finished.",
+		},
+		{"missing error", `{"jobId":"job-1","status":"FAILED"}`, genericFailure},
+		{"null error", `{"jobId":"job-1","status":"FAILED","error":null}`, genericFailure},
+		{"unknown error", `{"jobId":"job-1","status":"FAILED","error":"private-test-marker"}`, genericFailure},
+		{"non-string error", `{"jobId":"job-1","status":"FAILED","error":{"detail":"private-test-marker"}}`, genericFailure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != http.MethodGet || r.URL.Path != "/api/v1/jobs/job-1" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				_, _ = io.WriteString(w, tc.response)
+			}))
+			defer server.Close()
+			t.Setenv("OAAS_MANAGER_JOBS_URL", server.URL+"/api/v1/jobs")
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+
+			err := waitForManagerJobCompletion(ctx, server.Client(), "job-1")
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("expected one status request and no result request, got %d requests", calls.Load())
+			}
+		})
 	}
 }
 
