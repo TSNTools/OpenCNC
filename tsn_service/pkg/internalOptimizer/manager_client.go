@@ -133,46 +133,84 @@ func sendManagerGetRequest(ctx context.Context, client *http.Client, endpoint st
 // accepts the flat status form used for job receipts
 // and, if present, the nested job form used in Manager result envelopes.
 // In both cases the returned jobId must equal the trusted submitted job ID.
-func parseManagerJobStatus(data []byte, expectedJobID string) (string, error) {
-	var status struct {
-		JobID  string `json:"jobId"`
-		Status string `json:"status"`
-		Job    *struct {
-			JobID  string `json:"jobId"`
-			Status string `json:"status"`
-		} `json:"job"`
-	}
-	if err := json.Unmarshal(data, &status); err != nil {
-		return "", fmt.Errorf("invalid Manager status JSON; could not read the current job state: %w", err)
-	}
-	if status.Job != nil {
-		if status.JobID != "" && status.JobID != status.Job.JobID {
-			return "", fmt.Errorf("Manager status response contains two different job IDs; the correct job cannot be identified")
-		}
-		if status.Status != "" && status.Status != status.Job.Status {
-			return "", fmt.Errorf("Manager status response contains two different statuses; the current job state is ambiguous")
-		}
-		status.JobID = status.Job.JobID
-		status.Status = status.Job.Status
-	}
-	if expectedJobID == "" || status.JobID != expectedJobID {
-		return "", fmt.Errorf("Manager status job ID is missing or does not match submitted job %q", expectedJobID)
-	}
-	if strings.TrimSpace(status.Status) == "" {
-		return "", fmt.Errorf("Manager status response is missing status; job completion cannot be determined")
-	}
-	return status.Status, nil
+type managerJobStatus struct {
+	JobID  string          `json:"jobId"`
+	Status string          `json:"status"`
+	Error  json.RawMessage `json:"error"`
 }
 
-func fetchManagerJobStatus(ctx context.Context, client *http.Client, jobID string) (string, error) {
+func parseManagerJobStatus(
+	data []byte,
+	expectedJobID string,
+) (*managerJobStatus, error) {
+
+	var response struct {
+		managerJobStatus
+		Job *managerJobStatus `json:"job"`
+	}
+
+	if err := json.Unmarshal(data, &response); err != nil {
+		return nil, fmt.Errorf(
+			"invalid Manager status JSON: %w", err,
+		)
+	}
+
+	job := &response.managerJobStatus
+
+	if response.Job != nil {
+		if job.JobID != "" && job.JobID != response.Job.JobID {
+			return nil, fmt.Errorf(
+				"Manager status response contains conflicting job IDs",
+			)
+		}
+
+		if job.Status != "" && job.Status != response.Job.Status {
+			return nil, fmt.Errorf(
+				"Manager status response contains conflicting job statuses",
+			)
+		}
+
+		job = response.Job
+	}
+
+	if expectedJobID == "" || job.JobID != expectedJobID {
+		return nil, fmt.Errorf(
+			"Manager status job ID is missing or does not match submitted job %q",
+			expectedJobID,
+		)
+	}
+
+	if strings.TrimSpace(job.Status) == "" {
+		return nil, fmt.Errorf(
+			"Manager status response is missing status",
+		)
+	}
+
+	return job, nil
+}
+
+func fetchManagerJobStatus(
+	ctx context.Context,
+	client *http.Client,
+	jobID string,
+) (*managerJobStatus, error) {
+
 	endpoint, err := buildManagerJobURL(jobID, false)
 	if err != nil {
-		return "", fmt.Errorf("could not build the status URL for job %q: %w", jobID, err)
+		return nil, fmt.Errorf(
+			"could not build the status URL for job %q: %w",
+			jobID, err,
+		)
 	}
+
 	body, err := sendManagerGetRequest(ctx, client, endpoint)
 	if err != nil {
-		return "", fmt.Errorf("could not fetch the status of job %q: %w", jobID, err)
+		return nil, fmt.Errorf(
+			"could not fetch the status of job %q: %w",
+			jobID, err,
+		)
 	}
+
 	return parseManagerJobStatus(body, jobID)
 }
 
@@ -194,6 +232,34 @@ func fetchManagerJobResult(
 	return body, nil
 }
 
+func managerFailureReason(raw json.RawMessage) string {
+	var message string
+
+	if json.Unmarshal(raw, &message) != nil {
+		return ""
+	}
+
+	switch {
+	case strings.HasPrefix(message, "No compatible optimizer found"):
+		return "No compatible optimizer was found."
+
+	case strings.HasPrefix(message, "Optimizer response validation failed:"):
+		return "The optimizer response failed validation."
+
+	case strings.HasPrefix(message, "Could not complete the optimizer request:"):
+		return "The Manager could not communicate with the optimizer."
+
+	case strings.HasPrefix(message, "Optimizer service returned HTTP "):
+		return "The optimizer service returned an HTTP error."
+
+	case message == "Manager restarted before the job finished.":
+		return "The Manager restarted before the job finished."
+
+	default:
+		return ""
+	}
+}
+
 func waitForManagerJobCompletion(
 	ctx context.Context,
 	client *http.Client,
@@ -201,19 +267,31 @@ func waitForManagerJobCompletion(
 ) error {
 
 	for {
-		status, err := fetchManagerJobStatus(ctx, client, jobID)
+		job, err := fetchManagerJobStatus(ctx, client, jobID)
 		if err != nil {
-			return fmt.Errorf("could not check whether the Manager job has completed: %w", err)
+			return fmt.Errorf(
+				"could not check whether the Manager job has completed: %w",
+				err,
+			)
 		}
 
-		switch status {
+		switch job.Status {
 		case "COMPLETED":
 			return nil
 
-		case "FAILED", "CANCELLED", "CANCELED", "TIMED_OUT", "EXPIRED":
+		case "FAILED":
+			if reason := managerFailureReason(job.Error); reason != "" {
+				return fmt.Errorf(
+					"Manager job %q ended with status FAILED: %s",
+					jobID, reason,
+				)
+			}
+			fallthrough
+
+		case "CANCELLED", "CANCELED", "TIMED_OUT", "EXPIRED":
 			return fmt.Errorf(
 				"Manager job %q ended with status %s; no completed result will be retrieved",
-				jobID, status,
+				jobID, job.Status,
 			)
 		}
 
